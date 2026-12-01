@@ -60,8 +60,10 @@ test('官方 Key 使用 Anthropic 地址，并隔离继承的网关字段', asyn
   assert.equal(process.env.ANTHROPIC_AUTH_TOKEN, 'old-token');
 });
 
-test('网关模型列表和规则任务使用同一连接', async (t) => {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-claude-config-'));
+test('网关连接直接调用 Messages 接口，不启动本机 Claude Code', async (t) => {
+  const cwd = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-claude-config-')),
+  );
   const originalFetch = globalThis.fetch;
   const originalPath = process.env.PATH;
   const originalHome = process.env.AIPART_HOME;
@@ -75,69 +77,165 @@ test('网关模型列表和规则任务使用同一连接', async (t) => {
     else process.env.AIPART_HOME = originalHome;
     fs.rmSync(cwd, { recursive: true, force: true });
   });
+  fs.writeFileSync(path.join(cwd, 'claude'), '#!/bin/sh\nexit 9\n', {
+    mode: 0o755,
+  });
+  fs.writeFileSync(path.join(cwd, 'package.json'), '{"name":"demo"}');
   const model = 'gateway-fixture-model';
   const receipt = {
     rules: [
       {
         title: '公共数据处理',
         content: '统一处理',
-        decisions: '复用已有公共方法',
         stages: { code: 'warn' },
-        landed: { summary: '已有检查', files: ['AGENTS.md'], verify: '' },
+        landed: { summary: '已有检查', files: ['package.json'], verify: '' },
         status: 'landed',
       },
     ],
-    archive: { commit: '', files: [], summary: '网关项目' },
-    files: ['AGENTS.md'],
+    archive: { files: ['package.json'], summary: '网关项目' },
+    files: [],
     unfinished: [],
   };
-  fs.writeFileSync(
-    path.join(cwd, 'claude'),
-    [
-      '#!/usr/bin/env node',
-      'const env=process.env, args=process.argv.slice(2);',
-      'if(args[0]==="--version")return;',
-      'if(env.ANTHROPIC_BASE_URL!=="https://gateway.example/anthropic" || env.ANTHROPIC_AUTH_TOKEN!=="gateway-fixture" || env.ANTHROPIC_API_KEY)process.exit(7);',
-      'if(args[args.indexOf("--model")+1]!==' +
-        JSON.stringify(model) +
-        ')process.exit(8);',
-      'const marker="完成后把回执写入：";',
-      'const at=args.at(-1).lastIndexOf(marker);',
-      'if(at<0)process.exit(4);',
-      'const file=args.at(-1).slice(at+marker.length).trim();',
-      'require("node:fs").writeFileSync(file,' +
-        JSON.stringify(JSON.stringify(receipt)) +
-        ');',
-    ].join('\n'),
-    { mode: 0o755 },
-  );
+  const bodies = [];
+  globalThis.fetch = async (url, options) => {
+    if (url.href.endsWith('/v1/models?limit=1000'))
+      return Response.json({ data: [{ id: model }] });
+    assert.equal(url.href, 'https://gateway.example/anthropic/v1/messages');
+    assert.equal(options.headers.Authorization, 'Bearer gateway-fixture');
+    assert.equal(options.headers['x-api-key'], undefined);
+    const body = JSON.parse(options.body);
+    bodies.push(body);
+    const answered = body.messages.some(
+      (message) =>
+        message.role === 'user' &&
+        message.content.some((block) => block.type === 'tool_result'),
+    );
+    return Response.json({
+      content: answered
+        ? [
+            {
+              type: 'tool_use',
+              id: 'submit-1',
+              name: 'submit',
+              input: { receipt },
+            },
+          ]
+        : [
+            { type: 'text', text: '先读配置' },
+            {
+              type: 'tool_use',
+              id: 'read-1',
+              name: 'read_file',
+              input: { path: 'package.json' },
+            },
+          ],
+    });
+  };
   configureClaude({
     base: 'https://gateway.example/anthropic/v1/messages',
     key: 'gateway-fixture',
     header: 'bearer',
   });
-  globalThis.fetch = async (url, options) => {
-    assert.equal(
-      url.href,
-      'https://gateway.example/anthropic/v1/models?limit=1000',
-    );
-    assert.equal(options.headers.Authorization, 'Bearer gateway-fixture');
-    assert.equal(options.headers['x-api-key'], undefined);
-    return Response.json({ data: [{ id: model }] });
-  };
   assert.equal((await modelCatalog(cwd, 'claude'))[0].id, model);
   apply(cwd, init(cwd, 'claude'));
+  const events = [];
   const result = await runTask(cwd, {
     ai: 'claude',
     model,
     type: 'rule',
     description: '统一处理',
+    access: 'full',
+    onEvent: (event) => events.push(event),
   });
   saveReceipt(cwd, result.receipt);
   assert.equal(rules(cwd)[0].content, '统一处理');
-  assert.ok(!fs.readFileSync(path.join(cwd, '.aipart')).includes('gateway-fixture'));
-  assert.doesNotMatch(
-    fs.readFileSync(path.join(cwd, 'AGENTS.md'), 'utf8'),
-    /aipart:/,
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[0].model, model);
+  assert.match(bodies[0].system, /aipart/);
+  assert.ok(bodies[0].tools.some((tool) => tool.name === 'write_file'));
+  const replay = bodies[1].messages;
+  assert.deepEqual(
+    replay.map((message) => message.role),
+    ['user', 'assistant', 'user'],
   );
+  assert.equal(replay[2].content[0].tool_use_id, 'read-1');
+  assert.match(replay[2].content[0].content, /demo/);
+  assert.ok(events.some((event) => event.path === 'package.json'));
+  assert.ok(
+    !fs.readFileSync(path.join(cwd, '.aipart')).includes('gateway-fixture'),
+  );
+});
+
+test('本机 Claude Code 在后台运行，完整权限时跳过权限确认', async (t) => {
+  const cwd = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-claude-cli-')),
+  );
+  const originalPath = process.env.PATH;
+  const originalHome = process.env.AIPART_HOME;
+  process.env.PATH = cwd + path.delimiter + originalPath;
+  process.env.AIPART_HOME = path.join(cwd, 'local');
+  t.after(() => {
+    process.env.PATH = originalPath;
+    if (originalHome === undefined) delete process.env.AIPART_HOME;
+    else process.env.AIPART_HOME = originalHome;
+    fs.rmSync(cwd, { recursive: true, force: true });
+  });
+  useLocalClaude();
+  const receipt = {
+    rules: [
+      {
+        title: '禁用 event',
+        content: '禁止定义 event 方法',
+        stages: { code: 'error' },
+        status: 'landed',
+      },
+    ],
+    archive: { files: [], summary: '本机项目' },
+  };
+  fs.writeFileSync(
+    path.join(cwd, 'claude'),
+    [
+      '#!/usr/bin/env node',
+      'const fs=require("node:fs");',
+      'const args=process.argv.slice(2);',
+      'if(args[0]==="--version")process.exit(0);',
+      'fs.writeFileSync(' + JSON.stringify(path.join(cwd, 'args.json')) + ',JSON.stringify(args));',
+      'const prompt=args.at(-1);',
+      'const marker="完成后把回执写入：";',
+      'const at=prompt.lastIndexOf(marker);',
+      'const full=args.includes("--dangerously-skip-permissions");',
+      'const say=e=>console.log(JSON.stringify(e));',
+      'say({type:"assistant",message:{content:[{type:"tool_use",name:"Edit",input:{file_path:"src/a.js"}}]}});',
+      'if(full)fs.writeFileSync(prompt.slice(at+marker.length).trim(),' +
+        JSON.stringify(JSON.stringify(receipt)) +
+        ');',
+      'say({type:"result",is_error:false,result:"done",permission_denials:full?[]:[{tool_name:"Edit"}]});',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  apply(cwd, init(cwd, 'claude'));
+  await assert.rejects(
+    runTask(cwd, { ai: 'claude', type: 'rule', description: '禁用 event', access: 'confirm' }),
+    /没有权限使用 Edit/,
+  );
+  let args = JSON.parse(fs.readFileSync(path.join(cwd, 'args.json'), 'utf8'));
+  assert.ok(args.includes('-p'));
+  assert.deepEqual(args.slice(args.indexOf('--permission-mode'), args.indexOf('--permission-mode') + 2), [
+    '--permission-mode',
+    'acceptEdits',
+  ]);
+
+  const events = [];
+  const result = await runTask(cwd, {
+    ai: 'claude',
+    type: 'rule',
+    description: '禁用 event',
+    access: 'full',
+    onEvent: (event) => events.push(event),
+  });
+  args = JSON.parse(fs.readFileSync(path.join(cwd, 'args.json'), 'utf8'));
+  assert.ok(args.includes('--dangerously-skip-permissions'));
+  assert.ok(!args.includes('--permission-mode'));
+  assert.equal(result.receipt.rules[0].stages.code, 'error');
+  assert.deepEqual(events[0], { type: 'tool', name: 'Edit', path: 'src/a.js' });
 });
