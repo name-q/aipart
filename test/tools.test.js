@@ -382,3 +382,41 @@ test('回执格式不对时退回给模型修正，级别写成字符串也能�
     /回执格式不正确/,
   );
 });
+
+test('提问时把可选答案交给界面，界面返回用户的选择', async (t) => {
+  const root = fixture(t);
+  const asked = [];
+  const result = await executeTool({
+    root,
+    call: call('ask_user', {
+      question: '要不要把 no-eval 提成 error？',
+      context: '现在是 warn',
+      options: [
+        { label: '提成 error', description: '违规时编译失败' },
+        '保持 warn',
+        { label: '' },
+      ],
+    }),
+    askUser: async (value) => {
+      asked.push(value);
+      return '提成 error';
+    },
+  });
+  assert.deepEqual(asked, [
+    {
+      question: '要不要把 no-eval 提成 error？',
+      context: '现在是 warn',
+      options: [
+        { label: '提成 error', description: '违规时编译失败' },
+        { label: '保持 warn', description: '' },
+      ],
+    },
+  ]);
+  assert.equal(result.content, '用户回答：提成 error');
+  const skipped = await executeTool({
+    root,
+    call: call('ask_user', { question: '?', options: ['a', 'b'] }),
+    askUser: async () => '',
+  });
+  assert.match(skipped.content, /稳妥的做法/);
+});

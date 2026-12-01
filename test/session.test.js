@@ -127,7 +127,15 @@ test('新规则在档案有效时只开一步，对齐时每条规则单独落�
   }
   assert.deepEqual(state.issues, []);
 
-  const id = state.rules[0].id;
+  const [first, second] = state.rules;
+  call('enable', first.id, '--yes', '--full-access');
+  assert.deepEqual(calls(), ['land']);
+  state = JSON.parse(call('check', '--json'));
+  assert.equal(state.rules.find((rule) => rule.id === first.id).enabled, true);
+  assert.equal(state.rules.find((rule) => rule.id === second.id).enabled, false);
+  assert.deepEqual(state.issues, []);
+
+  const id = first.id;
   call('enable', id, 'commit', 'error');
   state = JSON.parse(raw('check', '--json').stdout);
   const raised = state.rules.find((rule) => rule.id === id);

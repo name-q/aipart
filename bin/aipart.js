@@ -107,12 +107,45 @@ function setLevel(item, stage, level) {
   return next;
 }
 function stagesSummary(rule) {
+  if (rule.enabled === false) return '已停用';
   return stageNames
     .map(
       (stage) =>
         stagesLabels[stage] + '：' + levelLabels[rule.stages[stage] ?? false],
     )
     .join(' · ');
+}
+function stageLines(rule) {
+  if (rule.enabled === false) return ['已停用，项目里对应的检查已撤掉'];
+  return stageNames.map(
+    (stage) =>
+      stagesLabels[stage] +
+      ' · ' +
+      levelLabels[rule.stages[stage] ?? false] +
+      (rule.notes?.[stage] ? '：' + rule.notes[stage] : ''),
+  );
+}
+async function adjustStages(rule) {
+  const stages = { ...rule.stages };
+  for (const stage of stageNames) {
+    const current = stages[stage] || 'off';
+    const picked = await menu(
+      stagesLabels[stage] +
+        '（当前' +
+        levelLabels[stages[stage] ?? false] +
+        (rule.notes?.[stage] ? '，' + rule.notes[stage] : '') +
+        '）',
+      [
+        choice('warn', '提醒'),
+        choice('error', '阻断'),
+        choice('off', '不拦截'),
+      ],
+      current,
+    );
+    if (picked === 'off') delete stages[stage];
+    else stages[stage] = picked;
+  }
+  return stages;
 }
 function receiptLines(receipt) {
   return [
@@ -150,7 +183,6 @@ function printEvent(event) {
     );
   if (event.type === 'write') console.log('  ◆ 写入 ' + event.path);
   if (event.type === 'command') console.log('  ◆ 执行 ' + event.command);
-  if (event.type === 'ask') console.log('  ? ' + event.question);
   if (event.type === 'retry')
     console.log('  ↺ 回执需要修正：' + event.reason);
 }
@@ -420,7 +452,25 @@ async function main() {
     ]);
     return answer === 'always' ? 'always' : answer === 'yes';
   };
-  const toolAsk = (text) => question(text);
+  const toolAsk = async ({ question: text, context, options }) => {
+    panel('AI 需要你确认', [text, ...(context ? [context] : [])]);
+    if (!options.length)
+      return question('你的回答（直接回车让 AI 自己决定）', {
+        optional: true,
+      });
+    const picked = await menu('选择一个答案', [
+      ...options.map((item, index) =>
+        choice(String(index), item.label, item.description || undefined),
+      ),
+      choice('custom', '自己输入'),
+      choice('skip', '让 AI 自己决定'),
+    ]);
+    if (picked === 'skip') return '';
+    if (picked === 'custom')
+      return question('你的回答', { optional: true });
+    const item = options[Number(picked)];
+    return item.label + (item.description ? '（' + item.description + '）' : '');
+  };
   const accessFile = '@local/access.json';
   const savedAccess = () => {
     const value = JSON.parse(read(root, accessFile) ?? '{}').mode;
@@ -489,8 +539,31 @@ async function main() {
           '这一步的结果',
           lines.length ? lines : ['没有需要保存的变化'],
         );
+        for (const rule of parsed.rules)
+          panel(rule.title, stageLines(rule));
         if (!parsed.rules.length) return true;
-        if (await confirm()) return true;
+        if (values.yes) return true;
+        const options = [
+          choice('save', '保存'),
+          ...(phase.kind === 'land'
+            ? []
+            : [choice('adjust', '调整拦截位置后保存', '修改编写、提交、CI 的级别')]),
+          choice('discard', '不保存'),
+        ];
+        const action = await menu('怎么处理？', options);
+        if (action === 'adjust') {
+          for (const rule of parsed.rules) {
+            const before = JSON.stringify(rule.stages);
+            rule.stages = await adjustStages(rule);
+            if (JSON.stringify(rule.stages) !== before) {
+              rule.status = 'pending';
+              delete rule.error;
+              parsed.followUp = [...(parsed.followUp ?? []), rule.id];
+            }
+          }
+          return true;
+        }
+        if (action === 'save') return true;
         panel('没有保存这一步', [
           'AI 已经改过的项目文件保留在工作区，可以用 git diff 查看或撤回。',
           '前面已经完成的步骤保留，下次运行同样的任务会从这一步继续。',
@@ -506,7 +579,7 @@ async function main() {
             description,
             access,
             confirm: toolConfirm,
-            askUser: toolAsk,
+            askUser: tty && !values.yes ? toolAsk : undefined,
             onEvent: printEvent,
             review,
           }),
@@ -517,6 +590,12 @@ async function main() {
           apply(root, [change(root, modelFile(ai), result.model)]);
         if (result.cancelled) return null;
         panel('全部完成', receiptLines(result.receipt));
+        for (const id of result.followUp ?? []) {
+          const rule = snapshot(root).rules.find((item) => item.id === id);
+          if (!rule) continue;
+          panel('按你的调整落实', [rule.title + ' · ' + stagesSummary(rule)]);
+          await attempt(ai, 'land', id);
+        }
         return result;
       } catch (error) {
         if (!tty) throw error;
@@ -590,6 +669,11 @@ async function main() {
     const name = ai ?? snapshot(root).ai;
     if (!agents.includes(name)) throw Error('请运行 aipart init 重新选择工具。');
     await attempt(name, 'reconcile');
+  };
+  const land = async (id) => {
+    const name = values.ai ?? snapshot(root).ai;
+    if (!agents.includes(name)) throw Error('请运行 aipart init 重新选择工具。');
+    await attempt(name, 'land', id);
   };
   const ask = async (request) => {
     const ai = values.ai ?? snapshot(root).ai;
@@ -673,29 +757,32 @@ async function main() {
               choice('', '返回'),
             ]);
             if (!stage) continue;
-            const level =
-              stage === 'all'
-                ? rule.enabled
-                  ? false
-                  : 'warn'
-                : await menu('选择 ' + stagesLabels[stage] + ' 的级别', [
-                    choice('warn', '提醒'),
-                    choice('error', '阻断'),
-                    choice(false, '关闭'),
-                  ]);
-            if ((rule.stages[stage] ?? false) === level) continue;
-            const next = setLevel(
-              rule,
-              stage === 'all' ? undefined : stage,
-              level,
-            );
+            let next;
+            if (stage === 'all') next = setLevel(rule, undefined, rule.enabled ? false : 'warn');
+            else {
+              const level = await menu(
+                '选择 ' + stagesLabels[stage] + ' 的级别',
+                [
+                  choice('warn', '提醒'),
+                  choice('error', '阻断'),
+                  choice('off', '关闭'),
+                ],
+                rule.stages[stage] || 'off',
+              );
+              const value = level === 'off' ? false : level;
+              if ((rule.stages[stage] ?? false) === value) {
+                panel('没有变化', [stagesLabels[stage] + ' 已经是' + levelLabels[value]]);
+                continue;
+              }
+              next = setLevel(rule, stage, value);
+            }
             apply(root, [saveRule(root, next, rule)]);
-            panel('已标记待落地', [
-              rule.title,
-              '可以让 AI 现在落实，或者稍后运行 aipart sync。',
+            panel('已保存', [
+              rule.title + ' · ' + (next.enabled ? stagesSummary(next) : '已停用'),
+              '接下来让 AI 修改项目里对应的检查。',
             ]);
-            if (state.ai && (await approve('现在让 AI 落实？')))
-              await sync();
+            if (state.ai) await land(next.id);
+            else panel('待落地', ['选择工具后运行 aipart sync 让 AI 落实。']);
           }
         }
       } catch (error) {
@@ -803,10 +890,16 @@ async function main() {
     const next = setLevel(
       item,
       args[1],
-      cmd === 'enable' ? (args[2] ?? 'warn') : false,
+      cmd === 'enable'
+        ? args[2] === 'off'
+          ? false
+          : (args[2] ?? 'warn')
+        : false,
     );
     apply(root, [saveRule(root, next, item)]);
-    console.log('已标记待落地：' + item.title + '。运行 aipart sync 让 AI 落实。');
+    console.log('已保存：' + item.title + '，状态为待落地。');
+    if (values.yes || tty) return land(item.id);
+    console.log('运行 aipart sync 让 AI 落实，或在命令后加 --yes 立即落实。');
     return;
   }
   throw Error('未知命令：' + [cmd, ...args].join(' '));
