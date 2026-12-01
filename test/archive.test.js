@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { apply } from '../lib/files.js';
 import {
   archiveEdits,
@@ -13,64 +12,53 @@ import {
 } from '../lib/archive.js';
 import { init } from '../lib/project.js';
 
-function repo(t) {
+function fixture(t) {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-archive-')),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const git = (...args) =>
-    execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-  git('init', '-q');
-  git('config', 'user.email', 'test@example.com');
-  git('config', 'user.name', 'test');
-  fs.writeFileSync(path.join(root, 'package.json'), '{}');
-  fs.writeFileSync(path.join(root, 'other.txt'), 'a');
-  git('add', '.');
-  git('commit', '-qm', 'init');
   apply(root, init(root, 'openai'));
-  return { root, git };
+  return root;
 }
 
-test('档案按 AI 列出的文件判断是否过期', (t) => {
-  const { root, git } = repo(t);
+test('档案按 AI 列出的文件内容判断是否过期，未提交的改动也算', (t) => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'package.json'), '{}');
+  fs.mkdirSync(path.join(root, '.husky'));
+  fs.writeFileSync(path.join(root, '.husky/pre-commit'), 'npx lint-staged');
+  fs.writeFileSync(path.join(root, 'other.txt'), 'a');
   const archive = normalizeArchive({
-    commit: git('rev-parse', 'HEAD'),
-    files: ['package.json'],
+    files: ['package.json', '.husky/', 'missing.yml'],
     summary: '测试项目',
-    checks: [{ tool: 'ESLint', stages: ['code'], files: ['.eslintrc.js'] }],
+    checks: [{ tool: 'ESLint', stages: ['code', 'x'], files: ['package.json'] }],
   });
+  assert.deepEqual(archive.files, ['package.json', '.husky', 'missing.yml']);
+  assert.deepEqual(archive.checks[0].stages, ['code']);
   apply(root, archiveEdits(root, archive));
-  assert.equal(readArchive(root).checks[0].tool, 'ESLint');
-  assert.equal(archiveState(root, readArchive(root)).state, 'fresh');
+  const saved = readArchive(root);
+  assert.equal(saved.hashes['missing.yml'], null);
+  assert.equal(archiveState(root, saved).state, 'fresh');
+
   fs.writeFileSync(path.join(root, 'other.txt'), 'b');
-  assert.equal(archiveState(root, readArchive(root)).state, 'fresh');
-  fs.writeFileSync(path.join(root, 'package.json'), '{"a":1}');
-  const stale = archiveState(root, readArchive(root));
-  assert.equal(stale.state, 'stale');
-  assert.deepEqual(stale.changed, ['package.json']);
-});
-
-test('没有档案、提交不存在或不是仓库时给出对应状态', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-noarchive-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  assert.equal(archiveState(root, null).state, 'missing');
-  const unknown = normalizeArchive({
-    commit: 'abcdef1',
-    files: ['package.json'],
-    summary: '测试',
+  assert.equal(archiveState(root, saved).state, 'fresh');
+  fs.writeFileSync(path.join(root, '.husky/pre-commit'), 'npm test');
+  assert.deepEqual(archiveState(root, saved), {
+    state: 'stale',
+    changed: ['.husky'],
   });
-  assert.equal(archiveState(root, unknown).state, 'unchecked');
+  fs.writeFileSync(path.join(root, '.husky/pre-commit'), 'npx lint-staged');
+  fs.writeFileSync(path.join(root, 'missing.yml'), 'on: push');
+  assert.deepEqual(archiveState(root, saved).changed, ['missing.yml']);
 });
 
-test('拒绝无效的档案路径和内容', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-badarchive-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+test('没有档案时给出对应状态，拒绝无效的路径和内容', () => {
+  assert.equal(archiveState('/', null).state, 'missing');
   for (const value of [
     [],
     {},
     { summary: 'x', files: ['../secret'] },
     { summary: 'x', files: ['.git/config'] },
-    { summary: 'x', commit: 'not-a-hash' },
+    { summary: 'x', files: ['node_modules/a'] },
   ])
     assert.throws(() => normalizeArchive(value));
   assert.throws(
