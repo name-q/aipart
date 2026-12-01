@@ -420,3 +420,30 @@ test('提问时把可选答案交给界面，界面返回用户的选择', async
   });
   assert.match(skipped.content, /稳妥的做法/);
 });
+
+test('设计这一步只读，写文件会被拒绝', async (t) => {
+  const root = fixture(t);
+  const result = await executeTool({
+    root,
+    call: call('write_file', { path: 'a.txt', content: 'x' }),
+    confirm: () => true,
+    readOnly: true,
+  });
+  assert.match(result.content, /只读/);
+  assert.equal(fs.existsSync(path.join(root, 'a.txt')), false);
+});
+
+test('任务说明要求独立配置文件，停用规则时从文档里删掉', async () => {
+  const { phasePrompt, systemPrompt } = await import('../lib/task.js');
+  assert.match(systemPrompt, /不要写进 package\.json/);
+  const prompt = phasePrompt({
+    phase: {
+      kind: 'land',
+      rule: { id: 'r1', title: '禁用 eval', content: '禁用 eval', enabled: false, stages: { code: 'error' } },
+    },
+    index: 0,
+    total: 1,
+  });
+  assert.match(prompt, /整条删掉/);
+  assert.doesNotMatch(prompt, /保留文档里的约定/);
+});

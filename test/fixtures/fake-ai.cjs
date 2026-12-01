@@ -12,7 +12,7 @@ function kind(prompt) {
   if (task.startsWith('分析项目')) return 'analyze';
   if (task.startsWith('补全文档')) return 'docs';
   if (task.startsWith('整理检查和规则')) return 'checks';
-  if (task.startsWith('落实新规则')) return 'rule';
+  if (task.startsWith('设计新规则')) return 'plan';
   if (task.startsWith('落实规则')) return 'land';
   return 'unknown';
 }
@@ -52,8 +52,19 @@ function receiptFor(prompt, root) {
     return { files: ['AGENTS.md', 'docs/DEVELOPMENT.md'] };
   }
   if (step === 'checks') return { rules: [landed('初始规则')] };
-  if (step === 'rule')
-    return { rules: [landed(field(prompt, '用户的约定：') || '新规则')] };
+  if (step === 'plan') {
+    const title = field(prompt, '用户的约定：') || '新规则';
+    return {
+      rules: [
+        {
+          title,
+          content: title,
+          stages: { code: 'error', commit: 'warn' },
+          notes: { code: '独立配置文件', commit: '提交钩子', ci: '没有流水线' },
+        },
+      ],
+    };
+  }
   if (step === 'land') {
     const target = JSON.parse(field(prompt, '目标规则：'));
     return {

@@ -100,12 +100,16 @@ test('新规则在档案有效时只开一步，对齐时每条规则单独落�
   calls();
 
   call('ask', '禁止定义 event 方法', '--yes', '--full-access');
-  assert.deepEqual(calls(), ['rule']);
+  assert.deepEqual(calls(), ['plan', 'land']);
   let state = JSON.parse(call('check', '--json'));
   assert.deepEqual(
     state.rules.map((rule) => rule.title).sort(),
     ['初始规则', '禁止定义 event 方法'].sort(),
   );
+  const planned = state.rules.find((rule) => rule.title === '禁止定义 event 方法');
+  assert.deepEqual(planned.stages, { code: 'error', commit: 'warn' });
+  assert.equal(planned.status, 'landed');
+  assert.equal(planned.notes.ci, '没有流水线');
 
   for (const rule of state.rules) call('disable', rule.id);
   const pending = raw('check', '--json');
@@ -123,8 +127,11 @@ test('新规则在档案有效时只开一步，对齐时每条规则单独落�
   for (const rule of state.rules) {
     assert.equal(rule.status, 'landed');
     assert.equal(rule.enabled, false);
-    assert.deepEqual(rule.stages, { code: 'warn' });
   }
+  assert.deepEqual(
+    state.rules.find((rule) => rule.id === planned.id).stages,
+    { code: 'error', commit: 'warn' },
+  );
   assert.deepEqual(state.issues, []);
 
   const [first, second] = state.rules;
@@ -139,7 +146,7 @@ test('新规则在档案有效时只开一步，对齐时每条规则单独落�
   call('enable', id, 'commit', 'error');
   state = JSON.parse(raw('check', '--json').stdout);
   const raised = state.rules.find((rule) => rule.id === id);
-  assert.deepEqual(raised.stages, { code: 'warn', commit: 'error' });
+  assert.equal(raised.stages.commit, 'error');
   assert.equal(raised.status, 'pending');
 });
 

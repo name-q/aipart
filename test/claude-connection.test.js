@@ -111,6 +111,8 @@ test('网关连接直接调用 Messages 接口，不启动本机 Claude Code', a
         message.role === 'user' &&
         message.content.some((block) => block.type === 'tool_result'),
     );
+    const task = body.messages[0].content[0].text;
+    const plan = task.startsWith('任务：设计新规则');
     return Response.json({
       content: answered
         ? [
@@ -118,7 +120,19 @@ test('网关连接直接调用 Messages 接口，不启动本机 Claude Code', a
               type: 'tool_use',
               id: 'submit-1',
               name: 'submit',
-              input: { receipt },
+              input: {
+                receipt: plan
+                  ? {
+                      rules: [
+                        {
+                          title: '公共数据处理',
+                          content: '统一处理',
+                          stages: { code: 'warn' },
+                        },
+                      ],
+                    }
+                  : receipt,
+              },
             },
           ]
         : [
@@ -152,11 +166,17 @@ test('网关连接直接调用 Messages 接口，不启动本机 Claude Code', a
     access: 'full',
     onEvent: (event) => events.push(event),
   });
-  assert.equal(result.phases.length, 1);
+  assert.deepEqual(
+    result.phases.map((phase) => phase.kind),
+    ['plan', 'land'],
+  );
   assert.equal(rules(cwd)[0].content, '统一处理');
-  assert.equal(bodies.length, 2);
+  assert.equal(rules(cwd)[0].status, 'landed');
+
+  assert.equal(bodies.length, 4);
   assert.equal(bodies[0].model, model);
   assert.match(bodies[0].system, /aipart/);
+  assert.match(bodies[0].system, /不要写进 package\.json/);
   assert.ok(bodies[0].tools.some((tool) => tool.name === 'write_file'));
   const replay = bodies[1].messages;
   assert.deepEqual(
@@ -169,6 +189,18 @@ test('网关连接直接调用 Messages 接口，不启动本机 Claude Code', a
   assert.ok(
     !fs.readFileSync(path.join(cwd, '.aipart')).includes('gateway-fixture'),
   );
+  const before = bodies.length;
+  const cancelled = await runTask(cwd, {
+    ai: 'claude',
+    model,
+    type: 'rule',
+    description: '另一条',
+    access: 'full',
+    decide: async () => null,
+  });
+  assert.equal(cancelled.cancelled, true);
+  assert.equal(bodies.length, before + 2);
+  assert.equal(rules(cwd).length, 1);
 });
 
 test('本机 Claude Code 在后台运行，完整权限时跳过权限确认', async (t) => {
@@ -210,12 +242,13 @@ test('本机 Claude Code 在后台运行，完整权限时跳过权限确认', a
       'const at=prompt.lastIndexOf(marker);',
       'const full=args.includes("--dangerously-skip-permissions");',
       'const analyze=prompt.includes("任务：分析项目");',
+      'const plan=prompt.includes("任务：设计新规则");',
       'const say=e=>console.log(JSON.stringify(e));',
       'say({type:"assistant",message:{content:[{type:"tool_use",name:"Edit",input:{file_path:"src/a.js"}}]}});',
-      'const out=analyze?{archive:{files:[],summary:"本机项目"}}:' +
+      'const out=analyze?{archive:{files:[],summary:"本机项目"}}:plan?{rules:[{title:"禁用 event",content:"禁止定义 event 方法",stages:{code:"error"}}]}:' +
         JSON.stringify(receipt) +
         ';',
-      'if(full||analyze)fs.writeFileSync(prompt.slice(at+marker.length).trim(),JSON.stringify(out));',
+      'if(full||analyze||plan)fs.writeFileSync(prompt.slice(at+marker.length).trim(),JSON.stringify(out));',
       'say({type:"result",is_error:false,result:"done",permission_denials:full?[]:[{tool_name:"Edit"}]});',
     ].join('\n'),
     { mode: 0o755 },
@@ -244,7 +277,10 @@ test('本机 Claude Code 在后台运行，完整权限时跳过权限确认', a
   assert.ok(args.includes('--dangerously-skip-permissions'));
   assert.ok(!args.includes('--permission-mode'));
   assert.equal(result.receipt.rules[0].stages.code, 'error');
-  assert.equal(result.phases.length, 1);
+  assert.deepEqual(
+    result.phases.map((phase) => phase.kind),
+    ['plan', 'land'],
+  );
   assert.deepEqual(
     events.find((event) => event.type === 'tool'),
     { type: 'tool', name: 'Edit', path: 'src/a.js' },

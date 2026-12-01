@@ -121,7 +121,9 @@ function stageLines(rule) {
     (stage) =>
       stagesLabels[stage] +
       ' · ' +
-      levelLabels[rule.stages[stage] ?? false] +
+      (levelLabels[rule.stages[stage] ?? false] === '关闭'
+        ? '不拦截'
+        : levelLabels[rule.stages[stage] ?? false]) +
       (rule.notes?.[stage] ? '：' + rule.notes[stage] : ''),
   );
 }
@@ -183,6 +185,8 @@ function printEvent(event) {
     );
   if (event.type === 'write') console.log('  ◆ 写入 ' + event.path);
   if (event.type === 'command') console.log('  ◆ 执行 ' + event.command);
+  if (event.type === 'done' && event.lines.length)
+    for (const line of event.lines) console.log('  ✓ ' + line);
   if (event.type === 'retry')
     console.log('  ↺ 回执需要修正：' + event.reason);
 }
@@ -533,42 +537,21 @@ async function main() {
           ? '逐项确认模式下，后台的 Claude Code 可以改文件，执行命令会被拒绝。需要安装依赖或运行检查时，请改用完整权限。'
           : accessLabels[access],
       ]);
-      const review = async (phase, parsed) => {
-        const lines = receiptLines(parsed);
-        panel(
-          '这一步的结果',
-          lines.length ? lines : ['没有需要保存的变化'],
-        );
-        for (const rule of parsed.rules)
-          panel(rule.title, stageLines(rule));
-        if (!parsed.rules.length) return true;
-        if (values.yes) return true;
-        const options = [
-          choice('save', '保存'),
-          ...(phase.kind === 'land'
-            ? []
-            : [choice('adjust', '调整拦截位置后保存', '修改编写、提交、CI 的级别')]),
-          choice('discard', '不保存'),
-        ];
-        const action = await menu('怎么处理？', options);
-        if (action === 'adjust') {
-          for (const rule of parsed.rules) {
-            const before = JSON.stringify(rule.stages);
-            rule.stages = await adjustStages(rule);
-            if (JSON.stringify(rule.stages) !== before) {
-              rule.status = 'pending';
-              delete rule.error;
-              parsed.followUp = [...(parsed.followUp ?? []), rule.id];
-            }
-          }
-          return true;
-        }
-        if (action === 'save') return true;
-        panel('没有保存这一步', [
-          'AI 已经改过的项目文件保留在工作区，可以用 git diff 查看或撤回。',
-          '前面已经完成的步骤保留，下次运行同样的任务会从这一步继续。',
+      const decide = async (rule) => {
+        panel('AI 的方案 · ' + rule.title, [
+          rule.content,
+          ...(rule.decisions ? ['决定 · ' + rule.decisions] : []),
+          ...(rule.exceptions ? ['例外 · ' + rule.exceptions] : []),
+          ...stageLines(rule),
         ]);
-        return false;
+        if (!tty || values.yes) return rule.stages;
+        const action = await menu('拦截位置怎么定？', [
+          choice('accept', '按 AI 的建议落实'),
+          choice('adjust', '调整后落实', '逐个设置编写、提交、CI 的级别'),
+          choice('cancel', '放弃', '项目文件还没有改动'),
+        ]);
+        if (action === 'cancel') return null;
+        return action === 'adjust' ? adjustStages(rule) : rule.stages;
       };
       try {
         const result = await credentials.run(ai, () =>
@@ -581,21 +564,24 @@ async function main() {
             confirm: toolConfirm,
             askUser: tty && !values.yes ? toolAsk : undefined,
             onEvent: printEvent,
-            review,
+            decide,
           }),
         );
         credentials.verified(ai);
         if (result.model) sessionModels.set(ai, result.model);
         if (typeof result.model === 'string' && !values.model)
           apply(root, [change(root, modelFile(ai), result.model)]);
-        if (result.cancelled) return null;
-        panel('全部完成', receiptLines(result.receipt));
-        for (const id of result.followUp ?? []) {
-          const rule = snapshot(root).rules.find((item) => item.id === id);
-          if (!rule) continue;
-          panel('按你的调整落实', [rule.title + ' · ' + stagesSummary(rule)]);
-          await attempt(ai, 'land', id);
+        if (result.cancelled) {
+          panel('已放弃', ['没有改动项目文件，也没有保存规则。']);
+          return null;
         }
+        panel('全部完成', receiptLines(result.receipt));
+        for (const rule of result.receipt.rules)
+          if (rule.status !== 'landed')
+            panel(rule.title + ' · ' + statusLabels[rule.status], [
+              ...(rule.error ? [rule.error] : []),
+              '处理好之后在控制台选择「对齐」，或运行 aipart sync。',
+            ]);
         return result;
       } catch (error) {
         if (!tty) throw error;
