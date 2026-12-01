@@ -33,7 +33,7 @@ function fakeClaude(root, { write = true } = {}) {
             'let rules=[];',
             'if(!current.length)rules=[make(title||"初始规则")];',
             'else if(title)rules=[make(title)];',
-            'else rules=current.filter(r=>r.status!=="landed").map(r=>({...r,status:"landed",stages:r.enabled?{code:"warn"}:{}}));',
+            'else rules=current.filter(r=>r.status!=="landed").map(r=>({...r,status:"landed",enabled:true,stages:{code:"error"}}));',
             'fs.writeFileSync(file,JSON.stringify({rules,archive:{commit:"",files:[],summary:"测试项目"},files:["AGENTS.md"],unfinished:[]}));',
           ]
         : []),
@@ -94,9 +94,19 @@ test('AI 写回执后保存规则和档案，后续任务带上已有规则', (t
 
   call('sync', '--yes');
   state = JSON.parse(call('check', '--json'));
-  assert.equal(state.rules.find((rule) => rule.id === id).status, 'landed');
-  assert.equal(state.rules.find((rule) => rule.id === id).enabled, false);
+  const synced = state.rules.find((rule) => rule.id === id);
+  assert.equal(synced.status, 'landed');
+  assert.equal(synced.enabled, false);
+  assert.deepEqual(synced.stages, { code: 'warn' });
   assert.deepEqual(state.issues, []);
+
+  call('enable', id, 'commit', 'error');
+  state = JSON.parse(
+    spawnSync(process.execPath, [cli, 'check', '--json'], options).stdout,
+  );
+  const raised = state.rules.find((rule) => rule.id === id);
+  assert.deepEqual(raised.stages, { code: 'warn', commit: 'error' });
+  assert.equal(raised.status, 'pending');
 });
 
 test('AI 没有写回执时保留骨架并提示重试', (t) => {
