@@ -19,7 +19,6 @@ import { agents, findRoot, init, manifest } from '../lib/project.js';
 import { snapshot, rules, saveRule, stageNames } from '../lib/rules.js';
 import {
   runTask,
-  saveReceipt,
   switchClient,
   taskRoute,
 } from '../lib/session.js';
@@ -130,6 +129,18 @@ function receiptLines(receipt) {
   ];
 }
 function printEvent(event) {
+  if (event.type === 'phase')
+    console.log(
+      '\n' +
+        (event.skipped ? '✓ ' : '▸ ') +
+        '第 ' +
+        (event.index + 1) +
+        '/' +
+        event.total +
+        ' 步 · ' +
+        event.label +
+        (event.skipped ? '（上次已完成）' : ''),
+    );
   if (event.type === 'tool')
     console.log(
       '  ◇ ' +
@@ -472,6 +483,20 @@ async function main() {
           ? '逐项确认模式下，后台的 Claude Code 可以改文件，执行命令会被拒绝。需要安装依赖或运行检查时，请改用完整权限。'
           : accessLabels[access],
       ]);
+      const review = async (phase, parsed) => {
+        const lines = receiptLines(parsed);
+        panel(
+          '这一步的结果',
+          lines.length ? lines : ['没有需要保存的变化'],
+        );
+        if (!parsed.rules.length) return true;
+        if (await confirm()) return true;
+        panel('没有保存这一步', [
+          'AI 已经改过的项目文件保留在工作区，可以用 git diff 查看或撤回。',
+          '前面已经完成的步骤保留，下次运行同样的任务会从这一步继续。',
+        ]);
+        return false;
+      };
       try {
         const result = await credentials.run(ai, () =>
           runTask(root, {
@@ -483,22 +508,15 @@ async function main() {
             confirm: toolConfirm,
             askUser: toolAsk,
             onEvent: printEvent,
+            review,
           }),
         );
         credentials.verified(ai);
         if (result.model) sessionModels.set(ai, result.model);
-        panel('AI 的结果', receiptLines(result.receipt));
-        if (!(await confirm())) {
-          panel('没有保存', [
-            'AI 已经改过的项目文件保留在工作区，可以用 git diff 查看或撤回。',
-          ]);
-          return null;
-        }
-        saveReceipt(root, result.receipt, {
-          keepDesired: type === 'reconcile',
-        });
         if (typeof result.model === 'string' && !values.model)
           apply(root, [change(root, modelFile(ai), result.model)]);
+        if (result.cancelled) return null;
+        panel('全部完成', receiptLines(result.receipt));
         return result;
       } catch (error) {
         if (!tty) throw error;
@@ -524,7 +542,12 @@ async function main() {
           ...(authError(error) ? [] : credentialChoices),
           choice('cancel', '取消'),
         ]);
-        if (action === 'cancel') return null;
+        if (action === 'cancel') {
+          panel('已取消', [
+            '已经完成的步骤保留。下次运行同样的任务会从没完成的那一步继续。',
+          ]);
+          return null;
+        }
         if (action === 'login') await login(ai);
         if (action === 'chatgpt') await chatgptLogin();
         if (action === 'claude-connection') await chooseClaudeConnection();

@@ -7,7 +7,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { createRequire } from 'node:module';
 import { withDatabase } from '../lib/storage.js';
+
+const { receiptFor } = createRequire(import.meta.url)('./fixtures/fake-ai.cjs');
 
 const run = promisify(execFile);
 const cli = fileURLToPath(new URL('../bin/aipart.js', import.meta.url));
@@ -23,29 +26,16 @@ test('下次启动复用登录及原服务地址，401 清除记录', async (t) 
   const secret = 'aipart-test-secret';
   let status = 200;
   let requests = 0;
-  const receipt = {
-    rules: [
-      {
-        title: '测试规则',
-        content: '复用公共方法',
-        stages: { code: 'warn' },
-        landed: { summary: '已有规则', files: ['AGENTS.md'], verify: '' },
-        status: 'landed',
-      },
-    ],
-    archive: { commit: '', files: [], summary: '测试项目' },
-    files: ['AGENTS.md'],
-    unfinished: [],
-  };
   const server = http.createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer ' + secret) {
       res.writeHead(401).end();
       return;
     }
     requests++;
-    for await (const chunk of req) {
-      void chunk;
-    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks));
+    const prompt = body.input.find((item) => item.role === 'user').content;
     res.setHeader('Content-Type', 'application/json');
     if (status !== 200) {
       res
@@ -60,7 +50,7 @@ test('下次启动复用登录及原服务地址，401 清除记录', async (t) 
             type: 'function_call',
             call_id: 'submit-1',
             name: 'submit',
-            arguments: JSON.stringify({ receipt }),
+            arguments: JSON.stringify({ receipt: receiptFor(prompt, cwd) }),
           },
         ],
       }),
@@ -81,7 +71,16 @@ test('下次启动复用登录及原服务地址，401 清除记录', async (t) 
   const initialize = () =>
     run(
       process.execPath,
-      [cli, 'init', '--ai', 'openai', '--model', 'fixture-model', '--yes'],
+      [
+        cli,
+        'init',
+        '--ai',
+        'openai',
+        '--model',
+        'fixture-model',
+        '--yes',
+        '--full-access',
+      ],
       options,
     );
 
@@ -120,15 +119,15 @@ test('下次启动复用登录及原服务地址，401 清除记录', async (t) 
   assert.equal(count(), 1);
   assert.equal(fs.readFileSync(file).includes(secret), false);
 
-  assert.match((await initialize()).stdout, /测试规则/);
-  assert.equal(requests, 1);
+  assert.match((await initialize()).stdout, /初始规则/);
+  assert.equal(requests, 3);
   status = 403;
   await assert.rejects(initialize(), /检查 API Key 和项目权限/);
   assert.equal(count(), 1);
   status = 401;
   await assert.rejects(initialize(), /检查 API Key 和项目权限/);
   assert.equal(count(), 0);
-  assert.equal(requests, 3);
+  assert.equal(requests, 5);
   await assert.rejects(initialize(), /请选择使用 ChatGPT 登录/);
-  assert.equal(requests, 3);
+  assert.equal(requests, 5);
 });

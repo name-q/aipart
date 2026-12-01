@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const cli = fileURLToPath(new URL('../bin/aipart.js', import.meta.url));
+const fake = fileURLToPath(new URL('./fixtures/fake-ai.cjs', import.meta.url));
 
-function fakeClaude(root, { write = true } = {}) {
+function fakeClaude(root, { write = true, failOn } = {}) {
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(
@@ -16,40 +17,43 @@ function fakeClaude(root, { write = true } = {}) {
     [
       '#!/usr/bin/env node',
       'const fs=require("node:fs");',
+      'const {kind,receiptFor}=require(' + JSON.stringify(fake) + ');',
       'const args=process.argv.slice(2);',
       'if(args[0]==="--version")process.exit(0);',
       'const prompt=args.at(-1);',
+      'fs.appendFileSync(' +
+        JSON.stringify(path.join(root, 'calls.log')) +
+        ',kind(prompt)+"\\n");',
+      ...(failOn
+        ? [
+            'if(kind(prompt)===' +
+              JSON.stringify(failOn) +
+              '&&!fs.existsSync(' +
+              JSON.stringify(path.join(root, 'recovered')) +
+              ')){console.log(JSON.stringify({type:"result",is_error:true,result:"模拟中断"}));process.exit(1);}',
+          ]
+        : []),
       ...(write
         ? [
             'const marker="完成后把回执写入：";',
-            'const at=prompt.lastIndexOf(marker);',
-            'if(at<0)process.exit(4);',
-            'const file=prompt.slice(at+marker.length).trim();',
-            'const m=prompt.match(/用户描述：(.*)/);',
-            'const title=m?m[1].trim():"";',
-            'const line2=prompt.split("\\n").find(l=>l.startsWith("当前规则："));',
-            'const current=line2?JSON.parse(line2.slice("当前规则：".length)):[];',
-            'const make=t=>({title:t,content:t,stages:{code:"warn"},landed:{summary:"测试",files:["AGENTS.md"],verify:"echo ok"},status:"landed"});',
-            'let rules=[];',
-            'if(!current.length)rules=[make(title||"初始规则")];',
-            'else if(title)rules=[make(title)];',
-            'else rules=current.filter(r=>r.status!=="landed").map(r=>({...r,status:"landed",enabled:true,stages:{code:"error"}}));',
-            'fs.writeFileSync(file,JSON.stringify({rules,archive:{commit:"",files:[],summary:"测试项目"},files:["AGENTS.md"],unfinished:[]}));',
+            'const file=prompt.slice(prompt.lastIndexOf(marker)+marker.length).trim();',
+            'fs.writeFileSync(file,JSON.stringify(receiptFor(prompt,process.cwd())));',
           ]
         : []),
+      'console.log(JSON.stringify({type:"result",is_error:false,result:"ok"}));',
     ].join('\n'),
     { mode: 0o755 },
   );
   return bin;
 }
 
-test('AI 写回执后保存规则和档案，后续任务带上已有规则', (t) => {
+function setup(t, options) {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-session-')),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const bin = fakeClaude(root);
-  const options = {
+  const bin = fakeClaude(root, options);
+  const env = {
     cwd: root,
     encoding: 'utf8',
     env: {
@@ -58,82 +62,100 @@ test('AI 写回执后保存规则和档案，后续任务带上已有规则', (t
       AIPART_HOME: path.join(root, '.home'),
     },
   };
+  const raw = (...args) => spawnSync(process.execPath, [cli, ...args], env);
   const call = (...args) => {
-    const result = spawnSync(process.execPath, [cli, ...args], options);
+    const result = raw(...args);
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   };
-  call('init', '--ai', 'claude', '--yes');
-  let state = JSON.parse(call('check', '--json'));
+  const calls = () => {
+    const file = path.join(root, 'calls.log');
+    const list = fs.existsSync(file)
+      ? fs.readFileSync(file, 'utf8').trim().split('\n')
+      : [];
+    fs.rmSync(file, { force: true });
+    return list;
+  };
+  return { root, raw, call, calls };
+}
+
+test('init 分三步单独运行，每一步只拿到上一步的结果', (t) => {
+  const { root, call, calls } = setup(t);
+  const out = call('init', '--ai', 'claude', '--yes', '--full-access');
+  assert.deepEqual(calls(), ['analyze', 'docs', 'checks']);
+  assert.match(out, /第 1\/3 步 · 分析项目/);
+  assert.match(out, /第 3\/3 步 · 整理检查和规则/);
+  const state = JSON.parse(call('check', '--json'));
   assert.equal(state.rules.length, 1);
   assert.equal(state.rules[0].title, '初始规则');
-  assert.equal(state.rules[0].status, 'landed');
-  assert.ok(state.rules[0].landed.files.includes('AGENTS.md'));
-  assert.equal(state.archive.state, 'fresh');
+  assert.equal(state.archive.summary, '测试项目');
   assert.deepEqual(state.issues, []);
-  assert.doesNotMatch(
-    fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8'),
-    /aipart:/,
-  );
+  const agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.doesNotMatch(agents, /待补充|aipart:/);
+});
 
-  call('ask', '禁止定义 event 方法', '--yes');
-  state = JSON.parse(call('check', '--json'));
+test('新规则在档案有效时只开一步，对齐时每条规则单独落实', (t) => {
+  const { call, raw, calls } = setup(t);
+  call('init', '--ai', 'claude', '--yes', '--full-access');
+  calls();
+
+  call('ask', '禁止定义 event 方法', '--yes', '--full-access');
+  assert.deepEqual(calls(), ['rule']);
+  let state = JSON.parse(call('check', '--json'));
   assert.deepEqual(
     state.rules.map((rule) => rule.title).sort(),
-    ['禁止定义 event 方法', '初始规则'].sort(),
+    ['初始规则', '禁止定义 event 方法'].sort(),
   );
-  assert.deepEqual(state.issues, []);
 
-  const id = state.rules.find((rule) => rule.title === '初始规则').id;
-  call('disable', id);
-  const pending = spawnSync(process.execPath, [cli, 'check', '--json'], options);
+  for (const rule of state.rules) call('disable', rule.id);
+  const pending = raw('check', '--json');
   assert.equal(pending.status, 1);
-  state = JSON.parse(pending.stdout);
-  assert.equal(state.rules.find((rule) => rule.id === id).status, 'pending');
-  assert.ok(state.issues.includes('待落地：初始规则'));
+  assert.equal(
+    JSON.parse(pending.stdout).issues.filter((item) =>
+      item.startsWith('待落地'),
+    ).length,
+    2,
+  );
 
-  call('sync', '--yes');
+  call('sync', '--yes', '--full-access');
+  assert.deepEqual(calls(), ['land', 'land']);
   state = JSON.parse(call('check', '--json'));
-  const synced = state.rules.find((rule) => rule.id === id);
-  assert.equal(synced.status, 'landed');
-  assert.equal(synced.enabled, false);
-  assert.deepEqual(synced.stages, { code: 'warn' });
+  for (const rule of state.rules) {
+    assert.equal(rule.status, 'landed');
+    assert.equal(rule.enabled, false);
+    assert.deepEqual(rule.stages, { code: 'warn' });
+  }
   assert.deepEqual(state.issues, []);
 
+  const id = state.rules[0].id;
   call('enable', id, 'commit', 'error');
-  state = JSON.parse(
-    spawnSync(process.execPath, [cli, 'check', '--json'], options).stdout,
-  );
+  state = JSON.parse(raw('check', '--json').stdout);
   const raised = state.rules.find((rule) => rule.id === id);
   assert.deepEqual(raised.stages, { code: 'warn', commit: 'error' });
   assert.equal(raised.status, 'pending');
 });
 
+test('中途失败后重新运行，从没完成的那一步继续', (t) => {
+  const { root, raw, call, calls } = setup(t, { failOn: 'docs' });
+  const first = raw('init', '--ai', 'claude', '--yes', '--full-access');
+  assert.equal(first.status, 1);
+  assert.match(first.stderr, /模拟中断/);
+  assert.deepEqual(calls(), ['analyze', 'docs']);
+  assert.equal(JSON.parse(raw('check', '--json').stdout).archive.summary, '测试项目');
+
+  fs.writeFileSync(path.join(root, 'recovered'), '');
+  const second = call('init', '--ai', 'claude', '--yes', '--full-access');
+  assert.match(second, /分析项目（上次已完成）/);
+  assert.deepEqual(calls(), ['docs', 'checks']);
+  assert.deepEqual(JSON.parse(call('check', '--json')).issues, []);
+});
+
 test('AI 没有写回执时保留骨架并提示重试', (t) => {
-  const root = fs.realpathSync(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-session-fail-')),
-  );
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const bin = fakeClaude(root, { write: false });
-  const options = {
-    cwd: root,
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      PATH: bin + path.delimiter + process.env.PATH,
-      AIPART_HOME: path.join(root, '.home'),
-    },
-  };
-  const result = spawnSync(
-    process.execPath,
-    [cli, 'init', '--ai', 'claude', '--yes'],
-    options,
-  );
+  const { root, raw } = setup(t, { write: false });
+  const result = raw('init', '--ai', 'claude', '--yes', '--full-access');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /没有写回执/);
   assert.ok(fs.existsSync(path.join(root, 'AGENTS.md')));
-  const state = JSON.parse(
-    spawnSync(process.execPath, [cli, 'check', '--json'], options).stdout,
-  );
+  const state = JSON.parse(raw('check', '--json').stdout);
   assert.equal(state.rules.length, 0);
 });

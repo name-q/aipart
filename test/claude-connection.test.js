@@ -12,7 +12,8 @@ import { modelCatalog } from '../lib/client.js';
 import { apply } from '../lib/files.js';
 import { init } from '../lib/project.js';
 import { rules } from '../lib/rules.js';
-import { runTask, saveReceipt } from '../lib/session.js';
+import { runTask } from '../lib/session.js';
+import { archiveEdits } from '../lib/archive.js';
 
 test('官方 Key 使用 Anthropic 地址，并隔离继承的网关字段', async (t) => {
   const originalFetch = globalThis.fetch;
@@ -138,6 +139,10 @@ test('网关连接直接调用 Messages 接口，不启动本机 Claude Code', a
   });
   assert.equal((await modelCatalog(cwd, 'claude'))[0].id, model);
   apply(cwd, init(cwd, 'claude'));
+  apply(
+    cwd,
+    archiveEdits(cwd, { files: ['package.json'], summary: '网关项目', checks: [] }),
+  );
   const events = [];
   const result = await runTask(cwd, {
     ai: 'claude',
@@ -147,7 +152,7 @@ test('网关连接直接调用 Messages 接口，不启动本机 Claude Code', a
     access: 'full',
     onEvent: (event) => events.push(event),
   });
-  saveReceipt(cwd, result.receipt);
+  assert.equal(result.phases.length, 1);
   assert.equal(rules(cwd)[0].content, '统一处理');
   assert.equal(bodies.length, 2);
   assert.equal(bodies[0].model, model);
@@ -204,11 +209,13 @@ test('本机 Claude Code 在后台运行，完整权限时跳过权限确认', a
       'const marker="完成后把回执写入：";',
       'const at=prompt.lastIndexOf(marker);',
       'const full=args.includes("--dangerously-skip-permissions");',
+      'const analyze=prompt.includes("任务：分析项目");',
       'const say=e=>console.log(JSON.stringify(e));',
       'say({type:"assistant",message:{content:[{type:"tool_use",name:"Edit",input:{file_path:"src/a.js"}}]}});',
-      'if(full)fs.writeFileSync(prompt.slice(at+marker.length).trim(),' +
-        JSON.stringify(JSON.stringify(receipt)) +
-        ');',
+      'const out=analyze?{archive:{files:[],summary:"本机项目"}}:' +
+        JSON.stringify(receipt) +
+        ';',
+      'if(full||analyze)fs.writeFileSync(prompt.slice(at+marker.length).trim(),JSON.stringify(out));',
       'say({type:"result",is_error:false,result:"done",permission_denials:full?[]:[{tool_name:"Edit"}]});',
     ].join('\n'),
     { mode: 0o755 },
@@ -237,5 +244,9 @@ test('本机 Claude Code 在后台运行，完整权限时跳过权限确认', a
   assert.ok(args.includes('--dangerously-skip-permissions'));
   assert.ok(!args.includes('--permission-mode'));
   assert.equal(result.receipt.rules[0].stages.code, 'error');
-  assert.deepEqual(events[0], { type: 'tool', name: 'Edit', path: 'src/a.js' });
+  assert.equal(result.phases.length, 1);
+  assert.deepEqual(
+    events.find((event) => event.type === 'tool'),
+    { type: 'tool', name: 'Edit', path: 'src/a.js' },
+  );
 });

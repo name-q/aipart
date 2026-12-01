@@ -7,6 +7,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { createRequire } from 'node:module';
+
+const { receiptFor } = createRequire(import.meta.url)('./fixtures/fake-ai.cjs');
 
 const execute = promisify(execFile);
 const cli = fileURLToPath(new URL('../bin/aipart.js', import.meta.url));
@@ -20,21 +23,6 @@ for (const provider of ['openai', 'deepseek']) {
     const token = 'fixture-credentials';
     const route =
       provider === 'openai' ? '/v1/responses' : '/v1/chat/completions';
-    const receipt = {
-      rules: [
-        {
-          title: '数据处理',
-          content: '统一入口',
-          decisions: '复用公共方法',
-          stages: { code: 'warn' },
-          landed: { summary: '项目已有规则', files: ['AGENTS.md'], verify: '' },
-          status: 'landed',
-        },
-      ],
-      archive: { commit: '', files: [], summary: '测试项目' },
-      files: ['AGENTS.md'],
-      unfinished: [],
-    };
     const server = http.createServer(async (req, res) => {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
@@ -56,9 +44,11 @@ for (const provider of ['openai', 'deepseek']) {
         res.end('{}');
         return;
       }
+      const messages = body.input ?? body.messages;
+      const prompt = messages.find((item) => item.role === 'user').content;
       const call = {
         name: 'submit',
-        arguments: JSON.stringify({ receipt }),
+        arguments: JSON.stringify({ receipt: receiptFor(prompt, cwd) }),
       };
       res.end(
         JSON.stringify(
@@ -103,10 +93,10 @@ for (const provider of ['openai', 'deepseek']) {
     };
     const init = await execute(
       process.execPath,
-      [cli, 'init', '--ai', provider, '--yes'],
+      [cli, 'init', '--ai', provider, '--yes', '--full-access'],
       options,
     );
-    assert.match(init.stdout, /数据处理/);
+    assert.match(init.stdout, /初始规则/);
     const { stdout } = await execute(
       process.execPath,
       [cli, 'check', '--json'],
@@ -114,12 +104,22 @@ for (const provider of ['openai', 'deepseek']) {
     );
     const status = JSON.parse(stdout);
     assert.equal(status.ai, provider);
-    assert.equal(status.rules[0].title, '数据处理');
+    assert.equal(status.rules[0].title, '初始规则');
     assert.equal(status.rules[0].status, 'landed');
+    assert.deepEqual(status.issues, []);
     assert.deepEqual(
       requests.map((request) => request.route),
-      ['/v1/models', route],
+      ['/v1/models', route, route, route],
     );
+    const prompts = requests.slice(1).map((request) => {
+      const messages = request.body.input ?? request.body.messages;
+      return messages.find((item) => item.role === 'user').content;
+    });
+    assert.match(prompts[0], /^任务：分析项目（第 1\/3 步）/);
+    assert.match(prompts[1], /^任务：补全文档/);
+    assert.match(prompts[2], /^任务：整理检查和规则/);
+    assert.match(prompts[1], /项目档案：.*测试项目/);
+    assert.doesNotMatch(prompts[1], /当前规则/);
     assert.ok(
       requests.every((request) => request.authorization === 'Bearer ' + token),
     );
