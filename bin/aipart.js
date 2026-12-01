@@ -17,7 +17,12 @@ import {
 import { apply, change, json, read, recover } from '../lib/files.js';
 import { agents, findRoot, init, manifest } from '../lib/project.js';
 import { snapshot, rules, saveRule, stageNames } from '../lib/rules.js';
-import { runTask, saveReceipt, switchClient } from '../lib/session.js';
+import {
+  runTask,
+  saveReceipt,
+  switchClient,
+  taskRoute,
+} from '../lib/session.js';
 import {
   databaseName,
   dataPrefix,
@@ -53,6 +58,10 @@ const statusLabels = {
   failed: '落地失败',
 };
 const levelLabels = { warn: '提醒', error: '阻断', false: '关闭' };
+const accessLabels = {
+  confirm: '写文件和执行命令前询问',
+  full: '完整权限，不再询问',
+};
 
 function changedFiles(edits) {
   return [
@@ -121,7 +130,10 @@ function receiptLines(receipt) {
 function printEvent(event) {
   if (event.type === 'tool')
     console.log(
-      '  ◇ ' + event.name + ' ' + (event.path ?? event.query ?? ''),
+      '  ◇ ' +
+        event.name +
+        ' ' +
+        String(event.path ?? event.query ?? '').slice(0, 120),
     );
   if (event.type === 'write') console.log('  ◆ 写入 ' + event.path);
   if (event.type === 'command') console.log('  ◆ 执行 ' + event.command);
@@ -150,6 +162,7 @@ async function main() {
       offline: { type: 'boolean' },
       model: { type: 'string' },
       docs: { type: 'string' },
+      'full-access': { type: 'boolean' },
     },
   });
   if (values.version) return console.log('0.1.0');
@@ -164,6 +177,8 @@ async function main() {
         'aipart enable <规则编号> [code|commit|ci] [warn|error]',
         'aipart disable <规则编号> [code|commit|ci]',
         'aipart ai use <工具> [--team]',
+        '',
+        '--full-access  AI 写文件和执行命令时不再逐项询问（本次运行有效）',
         'aipart recover',
       ].join('\n'),
     );
@@ -391,6 +406,31 @@ async function main() {
     return answer === 'always' ? 'always' : answer === 'yes';
   };
   const toolAsk = (text) => question(text);
+  const accessFile = '@local/access.json';
+  const savedAccess = () => {
+    const value = JSON.parse(read(root, accessFile) ?? '{}').mode;
+    return value === 'full' ? 'full' : value === 'confirm' ? 'confirm' : null;
+  };
+  const chooseAccess = async ({ ask = false } = {}) => {
+    if (values['full-access']) return 'full';
+    const saved = savedAccess();
+    if (!tty) return saved ?? 'confirm';
+    if (saved && !ask) return saved;
+    panel('AI 的操作权限', [
+      'AI 会在项目里改文件、安装依赖、运行检查。',
+      '完整权限下不再逐项询问，适合在 Git 管理的项目里使用，改动可以用 git diff 查看和撤回。',
+    ]);
+    const mode = await menu(
+      '选择 AI 的操作权限',
+      [
+        choice('confirm', '逐项确认', accessLabels.confirm),
+        choice('full', '完整权限', accessLabels.full),
+      ],
+      saved ?? 'confirm',
+    );
+    apply(root, [change(root, accessFile, json({ mode }))]);
+    return mode;
+  };
   const attempt = async (ai, type, description, { initial = false } = {}) => {
     if (!tty && !values.yes)
       throw Error('非交互环境请加 --yes 确认 AI 的改动');
@@ -418,6 +458,16 @@ async function main() {
         continue;
       }
       if (!prepared) return null;
+      const access = await chooseAccess({ ask: initial });
+      const route = taskRoute(ai);
+      panel('交给 ' + toolNames[ai], [
+        route === 'claude-cli'
+          ? '使用本机 Claude Code 在后台执行，过程显示在下方。'
+          : '通过 API 执行，过程显示在下方。',
+        route === 'claude-cli' && access !== 'full'
+          ? '逐项确认模式下，后台的 Claude Code 可以改文件，执行命令会被拒绝。需要安装依赖或运行检查时，请改用完整权限。'
+          : accessLabels[access],
+      ]);
       try {
         const result = await credentials.run(ai, () =>
           runTask(root, {
@@ -425,6 +475,7 @@ async function main() {
             model: prepared.model,
             type,
             description,
+            access,
             confirm: toolConfirm,
             askUser: toolAsk,
             onEvent: printEvent,
@@ -535,6 +586,11 @@ async function main() {
           ? [choice('sync', '对齐', '让 AI 核对项目并处理待落地的规则')]
           : []),
         choice('switch', '切换工具', '使用另一款工具继续'),
+        choice(
+          'access',
+          'AI 权限',
+          '当前：' + accessLabels[savedAccess() ?? 'confirm'],
+        ),
         choice('quit', '退出'),
       ];
       const action = await menu('下一步', actions);
@@ -543,6 +599,7 @@ async function main() {
         if (action === 'add') await ask('');
         if (action === 'switch') await select(await chooseAgent(state.ai));
         if (action === 'sync') await sync();
+        if (action === 'access') await chooseAccess({ ask: true });
         if (action === 'view' || action === 'toggle') {
           const id = await menu('选择规则', [
             ...state.rules.map((rule) =>
