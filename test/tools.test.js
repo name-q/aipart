@@ -70,6 +70,71 @@ test('工具只能访问项目内的普通文件，写文件需要确认', async
     () => true,
   );
   assert.match(executed.content, /done/);
+
+  fs.writeFileSync(path.join(root, 'monkey.ts'), 'export {}');
+  fs.writeFileSync(path.join(root, 'id_rsa'), 'private');
+  assert.equal((await run('read_file', { path: 'monkey.ts' })).content, 'export {}');
+  assert.match((await run('read_file', { path: 'id_rsa' })).content, /凭据/);
+  assert.match(
+    (await run('write_file', { path: '.env.local', content: 'x' }, () => true))
+      .content,
+    /凭据/,
+  );
+  assert.equal(fs.existsSync(path.join(root, '.env.local')), false);
+});
+
+test('执行命令时去掉 AI 凭据环境变量', async (t) => {
+  const root = fixture(t);
+  const keys = ['OPENAI_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'NPM_TOKEN'];
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  for (const key of keys) process.env[key] = 'leak-' + key;
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const result = await executeTool({
+    root,
+    call: call('run_command', { command: 'env' }),
+    confirm: () => true,
+  });
+  assert.match(result.content, /退出码 0/);
+  assert.doesNotMatch(result.content, /leak-/);
+  assert.match(result.content, /PATH=/);
+});
+
+test('模型没有调用工具时提醒继续，仍未提交就结束', async (t) => {
+  const root = fixture(t);
+  const seen = [];
+  let round = 0;
+  const result = await runToolTask({
+    root,
+    name: 'deepseek',
+    model: 'm',
+    turns: [{ role: 'user', content: '任务' }],
+    ask: async ({ turns }) => {
+      seen.push(turns.at(-1));
+      round++;
+      if (round === 2)
+        return {
+          text: '',
+          calls: [call('submit', { receipt: { rules: [] } })],
+        };
+      return { text: '我完成了', calls: [] };
+    },
+  });
+  assert.deepEqual(result.receipt, { rules: [] });
+  assert.match(seen[1].content, /submit/);
+
+  const never = await runToolTask({
+    root,
+    name: 'deepseek',
+    model: 'm',
+    turns: [{ role: 'user', content: '任务' }],
+    ask: async () => ({ text: '好的', calls: [] }),
+  });
+  assert.equal(never.receipt, null);
 });
 
 test('API 模型通过工具读取、修改项目并提交回执', async (t) => {
@@ -177,4 +242,79 @@ test('API 模型通过工具读取、修改项目并提交回执', async (t) => 
     ['list_files', 'read_file'],
   );
   assert.ok(events.some((event) => event.type === 'submit'));
+});
+
+test('OpenAI Responses 格式回放工具调用，ChatGPT 登录走流式响应', async (t) => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'a.txt'), 'hello');
+  const { useApiKey, useChatGPT, clearApiCredential } = await import(
+    '../lib/api-client.js'
+  );
+  const nativeFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = nativeFetch;
+    clearApiCredential('openai');
+  });
+  const bodies = [];
+  const reply = (body) => {
+    const hasOutput = body.input.some(
+      (item) => item.type === 'function_call_output',
+    );
+    return hasOutput
+      ? [
+          {
+            type: 'function_call',
+            call_id: 'c2',
+            name: 'submit',
+            arguments: JSON.stringify({ receipt: { rules: [] } }),
+          },
+        ]
+      : [
+          {
+            type: 'function_call',
+            call_id: 'c1',
+            name: 'read_file',
+            arguments: '{"path":"a.txt"}',
+          },
+        ];
+  };
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    bodies.push(body);
+    const output = reply(body);
+    if (body.stream)
+      return new Response(
+        'data: ' +
+          JSON.stringify({ type: 'response.completed', response: { output } }) +
+          '\n\n',
+        { headers: { 'Content-Type': 'text/event-stream' } },
+      );
+    return Response.json({ output });
+  };
+  const run = () =>
+    runToolTask({
+      root,
+      name: 'openai',
+      model: 'm',
+      turns: [{ role: 'user', content: '任务' }],
+      ask: (args) => apiTurn(args.name, args.model, args.turns, args.tools),
+    });
+
+  useApiKey('openai', 'fixture-key', 'https://api.example/v1');
+  assert.deepEqual((await run()).receipt, { rules: [] });
+  const second = bodies[1].input;
+  assert.deepEqual(
+    second.filter((item) => item.type).map((item) => item.type),
+    ['function_call', 'function_call_output'],
+  );
+  assert.equal(second.at(-1).call_id, 'c1');
+  assert.equal(second.at(-1).output, 'hello');
+  assert.equal(bodies[0].stream, undefined);
+  assert.equal(bodies[0].store, false);
+
+  bodies.length = 0;
+  useChatGPT({ accessToken: 'oauth', expiresAt: Date.now() + 60000 });
+  assert.deepEqual((await run()).receipt, { rules: [] });
+  assert.equal(bodies.length, 2);
+  assert.ok(bodies.every((body) => body.stream === true));
 });
