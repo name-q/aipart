@@ -26,8 +26,15 @@ function fakeClaude(root, { write = true } = {}) {
             'if(at<0)process.exit(4);',
             'const file=prompt.slice(at+marker.length).trim();',
             'const m=prompt.match(/用户描述：(.*)/);',
-            'const title=(m?m[1].trim():"")||"初始规则";',
-            'fs.writeFileSync(file,JSON.stringify({rules:[{title,content:title,stages:{code:"warn"},landed:{summary:"测试",files:["AGENTS.md"],verify:"echo ok"},status:"landed"}],archive:{commit:"",files:[],summary:"测试项目"},files:["AGENTS.md"],unfinished:[]}));',
+            'const title=m?m[1].trim():"";',
+            'const line2=prompt.split("\\n").find(l=>l.startsWith("当前规则："));',
+            'const current=line2?JSON.parse(line2.slice("当前规则：".length)):[];',
+            'const make=t=>({title:t,content:t,stages:{code:"warn"},landed:{summary:"测试",files:["AGENTS.md"],verify:"echo ok"},status:"landed"});',
+            'let rules=[];',
+            'if(!current.length)rules=[make(title||"初始规则")];',
+            'else if(title)rules=[make(title)];',
+            'else rules=current.filter(r=>r.status!=="landed").map(r=>({...r,status:"landed",stages:r.enabled?{code:"warn"}:{}}));',
+            'fs.writeFileSync(file,JSON.stringify({rules,archive:{commit:"",files:[],summary:"测试项目"},files:["AGENTS.md"],unfinished:[]}));',
           ]
         : []),
     ].join('\n'),
@@ -75,6 +82,20 @@ test('AI 写回执后保存规则和档案，后续任务带上已有规则', (t
     state.rules.map((rule) => rule.title).sort(),
     ['禁止定义 event 方法', '初始规则'].sort(),
   );
+  assert.deepEqual(state.issues, []);
+
+  const id = state.rules.find((rule) => rule.title === '初始规则').id;
+  call('disable', id);
+  const pending = spawnSync(process.execPath, [cli, 'check', '--json'], options);
+  assert.equal(pending.status, 1);
+  state = JSON.parse(pending.stdout);
+  assert.equal(state.rules.find((rule) => rule.id === id).status, 'pending');
+  assert.ok(state.issues.includes('待落地：初始规则'));
+
+  call('sync', '--yes');
+  state = JSON.parse(call('check', '--json'));
+  assert.equal(state.rules.find((rule) => rule.id === id).status, 'landed');
+  assert.equal(state.rules.find((rule) => rule.id === id).enabled, false);
   assert.deepEqual(state.issues, []);
 });
 

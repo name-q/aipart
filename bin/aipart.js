@@ -496,7 +496,7 @@ async function main() {
   const sync = async (ai) => {
     const state = snapshot(root);
     if (!state.ai) throw Error('请运行 aipart init 重新选择工具。');
-    await attempt(ai ?? state.ai, 'reconcile', '核对项目并对齐规则');
+    await attempt(ai ?? state.ai, 'reconcile');
   };
   const ask = async (request) => {
     const state = snapshot(root);
