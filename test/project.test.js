@@ -5,12 +5,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { apply, change, json, read, recover, target } from '../lib/files.js';
 import { init } from '../lib/project.js';
-import { makeRule, snapshot, updateRule } from '../lib/rules.js';
+import { normalizeRule, rules, saveRule, snapshot } from '../lib/rules.js';
+import { archiveEdits } from '../lib/archive.js';
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
+}
+
+function seedArchive(root) {
+  apply(
+    root,
+    archiveEdits(root, {
+      commit: '',
+      files: [],
+      summary: '测试项目',
+      checks: [],
+    }),
+  );
 }
 
 test('初始化创建文档骨架，重复运行不改动已有内容', (t) => {
@@ -44,6 +57,7 @@ test('初始化创建文档骨架，重复运行不改动已有内容', (t) => {
     0,
   );
   assert.match(read(root, 'AGENTS.md'), /门店后台/);
+  seedArchive(root);
   assert.deepEqual(snapshot(root).issues, []);
 });
 
@@ -61,36 +75,35 @@ test('清理旧版标记并保留人工内容，未勾选的目录不检查', (t
   assert.equal(read(root, 'AGENTS.md'), '项目说明\n');
   assert.equal(read(root, 'CLAUDE.md'), '自定义\n\n@AGENTS.md\n');
   assert.equal(fs.existsSync(path.join(root, 'docs/exec-plans')), false);
+  seedArchive(root);
   assert.deepEqual(snapshot(root).issues, []);
   apply(root, init(root, 'claude', false, ['exec-plans']));
   fs.rmSync(path.join(root, 'docs/exec-plans/active'), { recursive: true });
   assert.deepEqual(snapshot(root).issues, ['缺少目录 docs/exec-plans/active/']);
 });
 
-test('关闭代码检查时保留其他编辑和确认摘要', (t) => {
+test('开关规则只保存期望状态，等待 AI 落地', (t) => {
   const root = fixture(t);
   apply(root, init(root, 'openai'));
+  seedArchive(root);
   fs.writeFileSync(path.join(root, '.eslintrc.json'), '{"rules":{}}');
-  const rule = makeRule(root, {
-    scope: '.',
-    title: '调试语句',
-    request: '提交前清理',
-    suggestion: '沿用 lint',
-    decision: '移除调试语句',
-    stages: { code: 'warn' },
-    bindings: {
-      code: {
-        file: '.eslintrc.json',
-        before: '"rules":{}',
-        after: '"rules":{"no-debugger":"warn"}',
-      },
+  const rule = normalizeRule(
+    {
+      title: '调试语句',
+      content: '提交前清理调试语句',
+      stages: { code: 'warn' },
+      landed: { summary: 'ESLint', files: ['.eslintrc.json'], verify: '' },
+      status: 'landed',
     },
-  });
-  apply(root, updateRule(root, rule));
-  fs.appendFileSync(path.join(root, '.eslintrc.json'), '\n');
-  apply(root, updateRule(root, { ...rule, enabled: false }, rule));
-  assert.equal(read(root, '.eslintrc.json'), '{"rules":{}}\n');
+    { root },
+  );
+  apply(root, [saveRule(root, rule)]);
   assert.deepEqual(snapshot(root).issues, []);
+  const next = { ...rule, enabled: false, status: 'pending' };
+  apply(root, [saveRule(root, next, rule)]);
+  assert.match(read(root, '.eslintrc.json'), /^\{"rules":\{\}\}$/);
+  assert.deepEqual(snapshot(root).issues, ['待落地：调试语句']);
+  assert.equal(rules(root)[0].status, 'pending');
 });
 
 test('过期预览拒绝覆盖新修改，中断的写入可以恢复', (t) => {
@@ -107,7 +120,7 @@ test('过期预览拒绝覆盖新修改，中断的写入可以恢复', (t) => {
   assert.equal(read(root, 'one.txt'), '原文');
 });
 
-test('业务样例验证失败时恢复待审草案和旧配置', (t) => {
+test('验证失败时恢复待审文件和旧配置', (t) => {
   const root = fixture(t);
   apply(root, init(root, 'deepseek'));
   fs.writeFileSync(path.join(root, 'pending.json'), '等待确认');
@@ -129,7 +142,7 @@ test('业务样例验证失败时恢复待审草案和旧配置', (t) => {
 
 test('旧版规则库改名为 .aipart 后规则保持不变，冲突时停止', async (t) => {
   const root = fixture(t);
-  const { project, rules, findRoot } = await import('../lib/project.js');
+  const { project, findRoot } = await import('../lib/project.js');
   const { renameDatabase } = await import('../lib/storage.js');
   apply(root, init(root, 'openai'));
   fs.renameSync(path.join(root, '.aipart'), path.join(root, '.aipart.sqlite'));
@@ -168,7 +181,7 @@ test('自动清理旧版留下的空 .aipart 目录，目录里有文件时停�
   assert.ok(fs.existsSync(path.join(root, '.aipart/rules/reuse.json')));
 });
 
-test('旧工具停用后可重新选择提供方，已有项目规则继续生效', async (t) => {
+test('旧工具停用后可重新选择提供方，已有文档继续生效', async (t) => {
   const root = fixture(t);
   const { project, manifest } = await import('../lib/project.js');
   apply(root, init(root, 'openai'));

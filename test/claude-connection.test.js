@@ -8,10 +8,11 @@ import {
   claudeEnv,
   useLocalClaude,
 } from '../lib/claude-connection.js';
-import { assess, modelCatalog } from '../lib/client.js';
+import { modelCatalog } from '../lib/client.js';
 import { apply } from '../lib/files.js';
-import { init, rules } from '../lib/project.js';
-import { propose } from '../lib/session.js';
+import { init } from '../lib/project.js';
+import { rules } from '../lib/rules.js';
+import { runTask, saveReceipt } from '../lib/session.js';
 
 test('官方 Key 使用 Anthropic 地址，并隔离继承的网关字段', async (t) => {
   const originalFetch = globalThis.fetch;
@@ -59,7 +60,7 @@ test('官方 Key 使用 Anthropic 地址，并隔离继承的网关字段', asyn
   assert.equal(process.env.ANTHROPIC_AUTH_TOKEN, 'old-token');
 });
 
-test('网关模型列表、只读扫描和规则会话使用同一连接', async (t) => {
+test('网关模型列表和规则任务使用同一连接', async (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-claude-config-'));
   const originalFetch = globalThis.fetch;
   const originalPath = process.env.PATH;
@@ -75,13 +76,20 @@ test('网关模型列表、只读扫描和规则会话使用同一连接', async
     fs.rmSync(cwd, { recursive: true, force: true });
   });
   const model = 'gateway-fixture-model';
-  const draft = {
-    title: '公共数据处理',
-    decision: '复用已有公共方法',
-    request: '统一处理',
-    suggestion: '保留业务例外',
-    scope: '.',
-    stages: { guide: 'warn' },
+  const receipt = {
+    rules: [
+      {
+        title: '公共数据处理',
+        content: '统一处理',
+        decisions: '复用已有公共方法',
+        stages: { code: 'warn' },
+        landed: { summary: '已有检查', files: ['AGENTS.md'], verify: '' },
+        status: 'landed',
+      },
+    ],
+    archive: { commit: '', files: [], summary: '网关项目' },
+    files: ['AGENTS.md'],
+    unfinished: [],
   };
   fs.writeFileSync(
     path.join(cwd, 'claude'),
@@ -93,10 +101,12 @@ test('网关模型列表、只读扫描和规则会话使用同一连接', async
       'if(args[args.indexOf("--model")+1]!==' +
         JSON.stringify(model) +
         ')process.exit(8);',
-      'if(args.includes("--print")){console.log(JSON.stringify({result:JSON.stringify({summary:"网关扫描完成",findings:[],recommend:["guide"]})}));return;}',
-      'const file=args.at(-1).split("\\n").find(line=>line.startsWith("草案绝对路径：")).slice("草案绝对路径：".length);',
+      'const marker="完成后把回执写入：";',
+      'const at=args.at(-1).lastIndexOf(marker);',
+      'if(at<0)process.exit(4);',
+      'const file=args.at(-1).slice(at+marker.length).trim();',
       'require("node:fs").writeFileSync(file,' +
-        JSON.stringify(JSON.stringify(draft)) +
+        JSON.stringify(JSON.stringify(receipt)) +
         ');',
     ].join('\n'),
     { mode: 0o755 },
@@ -116,50 +126,18 @@ test('网关模型列表、只读扫描和规则会话使用同一连接', async
     return Response.json({ data: [{ id: model }] });
   };
   assert.equal((await modelCatalog(cwd, 'claude'))[0].id, model);
-  assert.equal(
-    (await assess(cwd, 'claude', { model })).summary,
-    '网关扫描完成',
-  );
   apply(cwd, init(cwd, 'claude'));
-  await propose(
-    cwd,
-    { ai: 'claude', model, scope: '.', stages: ['guide'], request: '统一处理' },
-    () => {
-      throw Error('本例已有完整需求');
-    },
-    () => true,
-  );
-  assert.equal(
-    rules(cwd).find((rule) => rule.title === draft.title).decision,
-    draft.decision,
-  );
-  assert.ok(
-    !fs
-      .readFileSync(path.join(cwd, '.aipart'))
-      .includes('gateway-fixture'),
-  );
-});
-
-test('保留网关禁用凭据的业务错误，提示在网关端处理', async (t) => {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-claude-rejected-'));
-  const previousPath = process.env.PATH;
-  process.env.PATH = cwd + path.delimiter + previousPath;
-  t.after(() => {
-    process.env.PATH = previousPath;
-    fs.rmSync(cwd, { recursive: true, force: true });
+  const result = await runTask(cwd, {
+    ai: 'claude',
+    model,
+    type: 'rule',
+    description: '统一处理',
   });
-  fs.writeFileSync(
-    path.join(cwd, 'claude'),
-    [
-      '#!/usr/bin/env node',
-      'if(process.argv[2]==="--version")return;',
-      'console.log(JSON.stringify({type:"result",is_error:true,result:"API Error: 400 凭据 #2 已被禁用"}));',
-      'process.exitCode=1;',
-    ].join('\n'),
-    { mode: 0o755 },
-  );
-  await assert.rejects(
-    assess(cwd, 'claude', { model: 'gateway-test' }),
-    /网关报告凭据已被禁用，请在网关端启用或更换凭据/,
+  saveReceipt(cwd, result.receipt);
+  assert.equal(rules(cwd)[0].content, '统一处理');
+  assert.ok(!fs.readFileSync(path.join(cwd, '.aipart')).includes('gateway-fixture'));
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(cwd, 'AGENTS.md'), 'utf8'),
+    /aipart:/,
   );
 });

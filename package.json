@@ -1,7 +1,7 @@
 {
   "name": "aipart",
   "version": "0.1.0",
-  "description": "前端项目规则管理工具",
+  "description": "团队 AI 规则与检查管理工具",
   "type": "module",
   "bin": {
     "aipart": "bin/aipart.js"

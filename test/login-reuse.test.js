@@ -15,7 +15,7 @@ const sessionUrl = new URL('../lib/credential-session.js', import.meta.url)
   .href;
 const apiUrl = new URL('../lib/api-client.js', import.meta.url).href;
 
-test('下次启动复用登录及原服务地址，限权保留记录，401 清除记录', async (t) => {
+test('下次启动复用登录及原服务地址，401 清除记录', async (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-login-reuse-'));
   const cwd = path.join(temp, 'project');
   fs.mkdirSync(cwd);
@@ -23,6 +23,20 @@ test('下次启动复用登录及原服务地址，限权保留记录，401 清�
   const secret = 'aipart-test-secret';
   let status = 200;
   let requests = 0;
+  const receipt = {
+    rules: [
+      {
+        title: '测试规则',
+        content: '复用公共方法',
+        stages: { code: 'warn' },
+        landed: { summary: '已有规则', files: ['AGENTS.md'], verify: '' },
+        status: 'landed',
+      },
+    ],
+    archive: { commit: '', files: [], summary: '测试项目' },
+    files: ['AGENTS.md'],
+    unfinished: [],
+  };
   const server = http.createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer ' + secret) {
       res.writeHead(401).end();
@@ -39,14 +53,16 @@ test('下次启动复用登录及原服务地址，限权保留记录，401 清�
         .end(JSON.stringify({ error: { message: 'test authentication' } }));
       return;
     }
-    const text = JSON.stringify({
-      summary: '测试项目',
-      findings: [],
-      recommend: ['guide'],
-    });
     res.end(
       JSON.stringify({
-        output: [{ content: [{ type: 'output_text', text }] }],
+        output: [
+          {
+            type: 'function_call',
+            call_id: 'submit-1',
+            name: 'submit',
+            arguments: JSON.stringify({ receipt }),
+          },
+        ],
       }),
     );
   });
@@ -104,7 +120,7 @@ test('下次启动复用登录及原服务地址，限权保留记录，401 清�
   assert.equal(count(), 1);
   assert.equal(fs.readFileSync(file).includes(secret), false);
 
-  assert.match((await initialize()).stdout, /测试项目/);
+  assert.match((await initialize()).stdout, /测试规则/);
   assert.equal(requests, 1);
   status = 403;
   await assert.rejects(initialize(), /检查 API Key 和项目权限/);
