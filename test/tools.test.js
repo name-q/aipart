@@ -318,3 +318,67 @@ test('OpenAI Responses 格式回放工具调用，ChatGPT 登录走流式响应'
   assert.equal(bodies.length, 2);
   assert.ok(bodies.every((body) => body.stream === true));
 });
+
+test('回执格式不对时退回给模型修正，级别写成字符串也能识别', async (t) => {
+  const root = fixture(t);
+  const { parseReceipt } = await import('../lib/task.js');
+  const parsed = parseReceipt(root, {
+    rules: [
+      {
+        title: 'a',
+        content: 'a',
+        stages: { code: 'warning', commit: 'false', ci: 'off' },
+      },
+    ],
+  });
+  assert.deepEqual(parsed.rules[0].stages, {
+    code: 'warn',
+    commit: false,
+    ci: false,
+  });
+  assert.throws(
+    () =>
+      parseReceipt(root, {
+        rules: [{ title: 'a', content: 'a', stages: { ci: 'sometimes' } }],
+      }),
+    /ci = "sometimes"/,
+  );
+
+  const seen = [];
+  const events = [];
+  let round = 0;
+  const bad = { rules: [{ title: 'a', content: 'a', stages: { ci: 'x' } }] };
+  const good = { rules: [{ title: 'a', content: 'a', stages: { ci: 'error' } }] };
+  const result = await runToolTask({
+    root,
+    name: 'deepseek',
+    model: 'm',
+    turns: [{ role: 'user', content: '任务' }],
+    validate: (value) => parseReceipt(root, value),
+    onEvent: (event) => events.push(event),
+    ask: async ({ turns }) => {
+      seen.push(turns.at(-1));
+      round++;
+      return {
+        text: '',
+        calls: [call('submit', { receipt: round === 1 ? bad : good })],
+      };
+    },
+  });
+  assert.equal(round, 2);
+  assert.match(seen[1].content, /没有通过校验.*ci/);
+  assert.equal(result.parsed.rules[0].stages.ci, 'error');
+  assert.ok(events.some((event) => event.type === 'retry'));
+
+  await assert.rejects(
+    runToolTask({
+      root,
+      name: 'deepseek',
+      model: 'm',
+      turns: [{ role: 'user', content: '任务' }],
+      validate: (value) => parseReceipt(root, value),
+      ask: async () => ({ text: '', calls: [call('submit', { receipt: bad })] }),
+    }),
+    /回执格式不正确/,
+  );
+});

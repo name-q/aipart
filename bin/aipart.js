@@ -76,6 +76,8 @@ const choice = (value, name, description) => ({ value, name, description });
 const cancel = () => Object.assign(Error('已取消'), { name: 'ExitPromptError' });
 const stopped = (error) =>
   error.name === 'ExitPromptError' || error.name === 'AbortPromptError';
+const authError = (error) =>
+  ['AUTH_INVALID', 'AUTH_REQUIRED'].includes(error.code);
 
 function chooseAgent(selected) {
   return menu(
@@ -138,6 +140,8 @@ function printEvent(event) {
   if (event.type === 'write') console.log('  ◆ 写入 ' + event.path);
   if (event.type === 'command') console.log('  ◆ 执行 ' + event.command);
   if (event.type === 'ask') console.log('  ? ' + event.question);
+  if (event.type === 'retry')
+    console.log('  ↺ 回执需要修正：' + event.reason);
 }
 function diffSummary(action) {
   const lines = (text) => (text ? text.split('\n').length : 0);
@@ -498,17 +502,26 @@ async function main() {
         return result;
       } catch (error) {
         if (!tty) throw error;
-        panel('任务未完成', [error.message]);
-        const action = await menu('接下来怎么做？', [
-          choice('login', isApiClient(ai) ? '输入 API Key' : '重新登录'),
+        panel('任务未完成', [
+          error.message,
+          ...(authError(error)
+            ? []
+            : ['AI 已经改过的文件保留在工作区，重试时 AI 会在此基础上继续。']),
+        ]);
+        const credentialChoices = [
+          choice('login', isApiClient(ai) ? '重新输入 API Key' : '重新登录'),
           ...(ai === 'openai'
             ? [choice('chatgpt', '使用 ChatGPT 登录')]
             : []),
           ...(ai === 'claude'
             ? [choice('claude-connection', '更改 Claude Code 连接')]
             : []),
-          choice('model', '选择其他模型'),
+        ];
+        const action = await menu('接下来怎么做？', [
+          ...(authError(error) ? credentialChoices : []),
           choice('retry', '重试'),
+          choice('model', '选择其他模型'),
+          ...(authError(error) ? [] : credentialChoices),
           choice('cancel', '取消'),
         ]);
         if (action === 'cancel') return null;
