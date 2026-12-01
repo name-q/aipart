@@ -13,21 +13,58 @@ function fixture(t) {
   return root;
 }
 
-test('重复初始化保留人工说明，受管内容冲突时停止', (t) => {
+test('初始化创建文档骨架，重复运行不改动已有内容', (t) => {
   const root = fixture(t);
-  fs.writeFileSync(path.join(root, 'AGENTS.md'), '项目说明');
   apply(root, init(root, 'claude'));
-  assert.match(read(root, 'AGENTS.md'), /^项目说明\n/);
+  for (const name of [
+    'AGENTS.md',
+    'CLAUDE.md',
+    'docs/DEVELOPMENT.md',
+    'CHANGELOG.md',
+    'docs/exec-plans/README.md',
+    'docs/exec-plans/active/.gitkeep',
+    'docs/exec-plans/completed/.gitkeep',
+  ])
+    assert.ok(fs.statSync(path.join(root, name)).isFile(), name);
+  assert.equal(read(root, 'CLAUDE.md'), '@AGENTS.md\n');
+  assert.match(read(root, 'AGENTS.md'), /^# <项目名>\n/);
+  assert.match(read(root, 'AGENTS.md'), /## 执行计划/);
+  assert.match(read(root, 'docs/DEVELOPMENT.md'), /## 团队规则/);
+  assert.doesNotMatch(read(root, 'AGENTS.md'), /aipart:/);
   assert.equal(
     init(root, 'claude').filter((e) => e.before !== e.after).length,
     0,
   );
   fs.writeFileSync(
     path.join(root, 'AGENTS.md'),
-    read(root, 'AGENTS.md').replace('新增数据', '处理数据'),
+    read(root, 'AGENTS.md').replace('待补充', '门店后台'),
   );
-  assert.throws(() => init(root, 'claude', true), /手工修改/);
-  assert.equal(snapshot(root).issues.length, 1);
+  assert.equal(
+    init(root, 'claude', true).filter((e) => e.before !== e.after).length,
+    0,
+  );
+  assert.match(read(root, 'AGENTS.md'), /门店后台/);
+  assert.deepEqual(snapshot(root).issues, []);
+});
+
+test('清理旧版标记并保留人工内容，未勾选的目录不检查', (t) => {
+  const root = fixture(t);
+  fs.writeFileSync(
+    path.join(root, 'AGENTS.md'),
+    '项目说明\n\n<!-- aipart:rules -->\n旧规则\n<!-- /aipart:rules -->\n',
+  );
+  fs.writeFileSync(
+    path.join(root, 'CLAUDE.md'),
+    '自定义\n<!-- aipart:entry -->\n@AGENTS.md\n<!-- /aipart:entry -->\n',
+  );
+  apply(root, init(root, 'claude', false, []));
+  assert.equal(read(root, 'AGENTS.md'), '项目说明\n');
+  assert.equal(read(root, 'CLAUDE.md'), '自定义\n\n@AGENTS.md\n');
+  assert.equal(fs.existsSync(path.join(root, 'docs/exec-plans')), false);
+  assert.deepEqual(snapshot(root).issues, []);
+  apply(root, init(root, 'claude', false, ['exec-plans']));
+  fs.rmSync(path.join(root, 'docs/exec-plans/active'), { recursive: true });
+  assert.deepEqual(snapshot(root).issues, ['缺少目录 docs/exec-plans/active/']);
 });
 
 test('关闭代码检查时保留其他编辑和确认摘要', (t) => {
@@ -103,10 +140,14 @@ test('旧版规则库改名为 .aipart 后规则保持不变，冲突时停止',
   assert.deepEqual(fs.readdirSync(root).sort(), [
     '.aipart',
     'AGENTS.md',
+    'CHANGELOG.md',
+    'CLAUDE.md',
+    'docs',
     'src',
   ]);
   assert.equal(project(root).defaultAI, 'openai');
-  assert.equal(rules(root)[0].id, 'reuse');
+  assert.deepEqual(rules(root), []);
+  assert.ok(fs.existsSync(path.join(root, 'AGENTS.md')));
   fs.writeFileSync(path.join(root, '.aipart.sqlite'), '');
   assert.throws(() => renameDatabase(root), /同时存在/);
 });
@@ -150,5 +191,6 @@ test('旧工具停用后可重新选择提供方，已有项目规则继续生�
   const state = snapshot(root);
   assert.equal(state.ai, 'openai');
   assert.deepEqual(state.agents, ['openai']);
-  assert.equal(state.rules[0].id, 'reuse');
+  assert.deepEqual(state.docs, ['exec-plans']);
+  assert.ok(fs.existsSync(path.join(root, 'AGENTS.md')));
 });

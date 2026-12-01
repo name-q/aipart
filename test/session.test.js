@@ -60,11 +60,14 @@ test('更换工具后复用本地草案，确认后跨工具读取同一规则',
   const state = JSON.parse(call('check', '--json'));
   assert.equal(state.defaultAI, 'openai');
   assert.equal(state.ai, 'claude');
-  assert.match(
+  assert.equal(state.rules.length, 1);
+  assert.equal(state.rules[0].title, '原图处理');
+  assert.equal(state.rules[0].exceptions, '头像可压缩');
+  assert.doesNotMatch(
     fs.readFileSync(path.join(cwd, 'AGENTS.md'), 'utf8'),
     /头像可压缩/,
   );
-  assert.equal(state.rules.length, 2);
+  assert.ok(fs.existsSync(path.join(cwd, 'docs/DEVELOPMENT.md')));
   assert.deepEqual(state.issues, []);
 });
 

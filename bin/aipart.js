@@ -36,6 +36,12 @@ import {
   renameDatabase,
 } from '../lib/storage.js';
 import { modelCatalog, connect, signIn } from '../lib/client.js';
+import {
+  defaultDocs,
+  docNames,
+  optionalDocs,
+  requiredPaths,
+} from '../lib/docs.js';
 import { inspect } from '../lib/inspect.js';
 import {
   isApiClient,
@@ -109,12 +115,13 @@ async function main() {
       team: { type: 'boolean' },
       offline: { type: 'boolean' },
       model: { type: 'string' },
+      docs: { type: 'string' },
     },
   });
   if (values.version) return console.log('0.1.0');
   if (!cmd || values.help)
     return console.log(
-      'aipart init --ai <openai|claude|deepseek> [--upgrade] [--model 模型] [--offline] [--yes]\naipart check [--json]\naipart ask [需求] [--scope 路径] [--stages guide,code,commit,ci] [--resume 编号]\naipart ai use <工具> [--team]\naipart accept <草案编号>\naipart enable|disable <规则编号> [阶段]\naipart hooks install\naipart lint <commit|ci>\naipart recover',
+      'aipart init --ai <openai|claude|deepseek> [--docs exec-plans,decisions,product] [--upgrade] [--model 模型] [--offline] [--yes]\naipart check [--json]\naipart ask [需求] [--scope 路径] [--stages guide,code,commit,ci] [--resume 编号]\naipart ai use <工具> [--team]\naipart accept <草案编号>\naipart enable|disable <规则编号> [阶段]\naipart hooks install\naipart lint <commit|ci>\naipart recover',
     );
   const root = findRoot(process.cwd());
   if (renameDatabase(root))
@@ -487,6 +494,28 @@ async function main() {
     panel('切换工具', [toolNames[name], ...files]);
     if (!tty || (await confirm())) apply(root, edits);
   };
+  const chooseDocs = async () => {
+    if (values.docs !== undefined)
+      return values.docs
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean);
+    if (!tty) return undefined;
+    const saved = JSON.parse(read(root, manifest) ?? '{}');
+    const current = saved.docs ?? defaultDocs;
+    panel('项目文档', [
+      '必建：' + requiredPaths.join('、'),
+      '这些文件由 aipart 建好骨架，内容由 AI 或开发者补充。',
+    ]);
+    return multiple(
+      '按需勾选其他文档（可不选）',
+      docNames.map((name) => ({
+        ...choice(name, optionalDocs[name].label, optionalDocs[name].description),
+        checked: current.includes(name),
+      })),
+      { required: false },
+    );
+  };
   const dashboard = async () => {
     while (true) {
       const state = snapshot(root);
@@ -575,11 +604,12 @@ async function main() {
     const selected =
       read(root, manifest) === null ? undefined : snapshot(root).ai;
     const initialAI = values.ai ?? (await chooseAgent(selected));
-    const initialEdits = init(root, initialAI, values.upgrade);
+    const docs = await chooseDocs();
+    const initialEdits = init(root, initialAI, values.upgrade, docs);
     const scan = await review(initialAI, '.', '', { initial: true });
     const ai = scan?.ai ?? initialAI;
     const edits =
-      ai === initialAI ? initialEdits : init(root, ai, values.upgrade);
+      ai === initialAI ? initialEdits : init(root, ai, values.upgrade, docs);
     if (scan?.model) edits.push(change(root, modelFile(ai), scan.model));
     if (selected && selected !== ai) {
       const personal = edits.find((e) => e.name === '@local/settings.json');
