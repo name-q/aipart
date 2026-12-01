@@ -169,7 +169,8 @@ async function main() {
   const credentials = credentialSession(root);
   if (first === 'recover') return recover(root);
   let cmd = first;
-  if (!cmd) cmd = read(root, manifest) === null ? 'init' : 'check';
+  if (!cmd)
+    cmd = tty && read(root, manifest) === null ? 'init' : 'check';
 
   const confirm = () => values.yes || approve('保存以上改动？');
   const sessionModels = new Map();
@@ -387,6 +388,8 @@ async function main() {
   };
   const toolAsk = (text) => question(text);
   const attempt = async (ai, type, description, { initial = false } = {}) => {
+    if (!tty && !values.yes)
+      throw Error('非交互环境请加 --yes 确认 AI 的改动');
     for (;;) {
       let prepared;
       try {
@@ -611,7 +614,6 @@ async function main() {
       ]);
       return;
     }
-    if (!tty && !values.yes) throw Error('非交互环境请加 --yes 确认 AI 的改动');
     const result = await attempt(ai, 'init', description, { initial: true });
     if (!result) return;
     credentials.flush();
