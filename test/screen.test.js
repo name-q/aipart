@@ -202,3 +202,25 @@ test('全屏界面：clear 清掉之前的记录，退出时完整记录仍然�
   assert.match(printed, /落地失败：旧规则/);
   assert.match(printed, /设计新规则/);
 });
+
+test('全屏界面：英文选项在空格处折行，不把单词拆开', async (t) => {
+  const term = fakeTerminal();
+  term.stdout.columns = 60;
+  const { createScreenShell } = await import('../lib/ui/screen.js');
+  const shell = await createScreenShell({
+    noSplash: true,
+    noAnimation: true,
+    io: { stdout: term.stdout, stdin: term.stdin },
+  });
+  t.after(() => shell.close());
+  shell.choose('Choose a rule', [
+    { value: 'a', name: '●  Keep ESLint exceptions in one place, never silence them inline' },
+    { value: '', name: 'Back' },
+  ]);
+  await wait();
+  const text = term.text();
+  const menu = text.slice(text.lastIndexOf('Choose a rule'));
+  assert.match(menu, /never silence\s*\n\s+them inline/);
+  assert.doesNotMatch(menu, /th\s*\n\s*em/);
+});
+
