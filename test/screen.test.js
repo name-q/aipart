@@ -71,7 +71,7 @@ test('全屏界面：菜单按键选择、时间线、步骤和中断', async (t
   assert.equal(await picked, 'add');
 
   term.reset();
-  shell.notify('\n▸ 第 2/3 步 · 补全文档');
+  shell.phase({ index: 1, total: 3, label: '补全文档' });
   shell.notify('  ◇ 读取 package.json');
   shell.notify('  ◆ 写入 docs/DEVELOPMENT.md');
   shell.notify('  ✓ 改动 docs/DEVELOPMENT.md');
