@@ -130,3 +130,44 @@ test('全屏界面：选项不加边框且每项一行，标志空闲时也显�
   assert.equal(await picked, 'b');
 });
 
+
+test('全屏界面：内容超出一屏时，按一次 ↓ 光标就移到下一项', async (t) => {
+  const term = fakeTerminal();
+  term.stdout.columns = 80;
+  term.stdout.rows = 30;
+  const { createScreenShell } = await import('../lib/ui/screen.js');
+  const shell = await createScreenShell({
+    noSplash: true,
+    noAnimation: true,
+    io: { stdout: term.stdout, stdin: term.stdin },
+  });
+  t.after(() => shell.close());
+  shell.heading('项目控制台');
+  shell.phase({ index: 0, total: 1, label: '落实规则' });
+  shell.notify("  ◆ 执行 cat > src/a.js <<'EOF'\nwindow.eval('1')\nEOF", 'command');
+  const long =
+    '代码阶段已生效并验证；提交与 CI 两个位置没接上：项目没有 git 仓库，也没有任何 CI 流水线（无 .github/、.gitlab-ci.yml），没有可挂载的位置。';
+  for (let i = 0; i < 4; i++) shell.panel('落地失败', [long, long, long]);
+  const picked = shell.choose('选择规则', [
+    { value: 'a', name: '●  ESLint 例外集中登记' },
+    { value: 'b', name: '●  禁止使用 eval', description: '范围 src' },
+    { value: '', name: '返回' },
+  ]);
+  await wait();
+  const frame = () => {
+    const text = term.text();
+    return text.slice(text.lastIndexOf('选择规则'));
+  };
+  assert.match(frame(), /❯ ● {2}ESLint/);
+  term.reset();
+  term.press('\x1b[B');
+  await wait();
+  assert.match(frame(), /❯ ● {2}禁止使用 eval/);
+  // 整个画面不超过终端高度，否则终端会滚动，原地刷新就会错位。
+  const lines = term.text().split('\n');
+  const last = lines.lastIndexOf(lines.findLast((line) => /↑↓/.test(line)));
+  const first = lines.findLastIndex((line, i) => i < last && /项目控制台/.test(line));
+  assert.ok(last - first + 1 <= term.stdout.rows - 1, '画面高度超过终端');
+  term.press('\r');
+  assert.equal(await picked, 'b');
+});
