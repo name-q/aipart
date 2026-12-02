@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { colorLevel, createTheme, petals } from '../lib/ui/theme.js';
-import { mark } from '../lib/assets/mark.js';
 import { createPlainShell } from '../lib/ui/plain.js';
 
 test('按终端能力选择颜色档位', () => {
@@ -25,13 +24,6 @@ test('无颜色时用文字表达级别，有颜色时字标按花瓣顺序着�
   assert.match(color.wordmark(), /38;5;202mt/);
   assert.match(color.chip('error'), /48;5;202m 阻断 /);
   assert.equal(petals.length, 5);
-});
-
-test('像素标志是偶数行、等宽、只含五种颜色', () => {
-  assert.equal(mark.length % 2, 0);
-  assert.ok(mark.every((row) => row.length === mark[0].length));
-  assert.ok(mark.every((row) => /^[.caode]+$/.test(row)));
-  assert.ok(mark.some((row) => row.includes('e')));
 });
 
 test('非交互输出每行带 [aipart] 前缀，不含控制字符', () => {

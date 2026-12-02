@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { createLogoFrame, lidsAt, lidSegments } from './raster.js';
+import { createLogoFrame, lidsAt, lidSegments } from '../lib/ui/logo.js';
 
 test('展开时还原静态帧；转动箱盖时底部箱体保持固定', () => {
   const open = createLogoFrame({ width: 48 });
@@ -61,17 +60,4 @@ test('所有动画帧占用相同字符尺寸，小尺寸和大尺寸均受限',
   assert.equal(createLogoFrame({ width: 1 })[0].length, 16);
   assert.equal(createLogoFrame({ width: 200 })[0].length, 96);
   assert.throws(() => createLogoFrame({ width: NaN }), TypeError);
-});
-
-test('独立入口在管道中自动降级，正常退出且不泄漏 ANSI 转义', () => {
-  for (const mode of ['static', 'running', 'both']) {
-    const result = spawnSync(process.execPath,
-      [new URL('./demo.js', import.meta.url).pathname, mode, '--width', '24'],
-      { encoding: 'utf8', timeout: 5000, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } });
-    assert.equal(result.error, undefined);
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /[█▀▄]/);
-    assert.doesNotMatch(result.stdout, /\x1b\[/);
-    assert.doesNotMatch(result.stderr, /Warning|Error/);
-  }
 });

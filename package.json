@@ -15,7 +15,7 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
-    "build:mark": "node scripts/build-mark.js"
+    "build:logo": "node scripts/build-logo.js"
   },
   "license": "MIT",
   "devDependencies": {
