@@ -447,3 +447,14 @@ test('任务说明要求独立配置文件，停用规则时从文档里删掉',
   assert.match(prompt, /整条删掉/);
   assert.doesNotMatch(prompt, /保留文档里的约定/);
 });
+
+test('get_rule 按序号返回规则详情，序号不存在时说明原因', async () => {
+  const { executeTool, toolSpecs } = await import('../lib/task/tools.js');
+  assert.ok(toolSpecs('zh', { withRules: true }).some((spec) => spec.name === 'get_rule'));
+  assert.ok(!toolSpecs('zh').some((spec) => spec.name === 'get_rule'));
+  const ruleDetails = [{ no: 2, title: '禁止 eval', exceptions: '无' }];
+  const hit = await executeTool({ root: process.cwd(), call: { name: 'get_rule', args: { no: 2 } }, ruleDetails, lang: 'zh' });
+  assert.equal(JSON.parse(hit.content).title, '禁止 eval');
+  const miss = await executeTool({ root: process.cwd(), call: { name: 'get_rule', args: { no: 9 } }, ruleDetails, lang: 'en' });
+  assert.match(miss.content, /No rule with number 9/);
+});

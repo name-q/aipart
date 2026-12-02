@@ -177,3 +177,67 @@ test('AI 没有写回执时保留骨架并提示重试', (t) => {
   const state = JSON.parse(raw('check', '--json').stdout);
   assert.equal(state.rules.length, 0);
 });
+
+test('新规则和已有规则重复时不新建，同一件事时修改原规则，冲突时不改动', (t) => {
+  const { root, call, raw, calls } = setup(t);
+  call('init', '--ai', 'claude', '--yes', '--full-access');
+  calls();
+  let state = JSON.parse(call('check', '--json'));
+  const initial = state.rules[0];
+  assert.equal(initial.no, 1, '第一条规则的序号是 1');
+
+  // 重复：不新建规则，也不落实。
+  const same = call('ask', '同上 #1', '--yes', '--full-access');
+  assert.deepEqual(calls(), ['plan']);
+  assert.match(same, /这条约定已经有了/);
+  assert.match(same, /已有规则 #1/);
+  state = JSON.parse(call('check', '--json'));
+  assert.equal(state.rules.length, 1);
+
+  // 同一件事：修改原规则，编号和序号不变。
+  call('ask', '改 #1 提交时也阻断', '--yes', '--full-access');
+  assert.deepEqual(calls(), ['plan', 'land']);
+  state = JSON.parse(call('check', '--json'));
+  assert.equal(state.rules.length, 1);
+  assert.equal(state.rules[0].id, initial.id);
+  assert.equal(state.rules[0].no, 1);
+  assert.equal(state.rules[0].content, '改 #1 提交时也阻断');
+
+  // 冲突：非交互时不改动，退出码为 1，留给人决定。
+  const conflict = raw('ask', '例外 #1 src/legacy 允许', '--yes', '--full-access');
+  assert.equal(conflict.status, 1);
+  assert.deepEqual(calls(), ['plan']);
+  assert.match(conflict.stdout, /和已有规则冲突/);
+  assert.equal(JSON.parse(call('check', '--json')).rules.length, 1);
+
+  // 新约定：正常新建，序号接着往后排。
+  call('ask', '禁止定义 event 方法', '--yes', '--full-access');
+  state = JSON.parse(call('check', '--json'));
+  assert.deepEqual(state.rules.map((rule) => rule.no), [1, 2]);
+
+  // 可以用序号开关规则。
+  call('disable', '2');
+  state = JSON.parse(raw('check', '--json').stdout);
+  assert.equal(state.rules.find((rule) => rule.no === 2).enabled, false);
+
+  // 本机 Claude Code 拿到的规则详情文件放在项目外，项目里没有多出文件。
+  assert.ok(!fs.readdirSync(root).some((name) => name.endsWith('-rules.json')));
+});
+
+test('设计新规则时只发规则摘要，详情按序号查', async () => {
+  const { phasePrompt } = await import('../lib/task/task.js');
+  const long = '约定'.repeat(200);
+  const rules = [1, 2, 3].map((no) => ({
+    id: 'r' + no, no, title: '规则 ' + no, content: long, exceptions: '保密的例外', decisions: '', scope: '.',
+    enabled: true, stages: { code: 'error' }, status: 'landed', landed: null,
+  }));
+  const phase = { key: 'plan', kind: 'plan' };
+  const tool = phasePrompt({ phase, index: 0, total: 1, rules, description: '新约定', submitMode: 'tool', lang: 'zh' });
+  assert.match(tool, /现有规则（摘要/);
+  assert.match(tool, /get_rule/);
+  assert.doesNotMatch(tool, /保密的例外/, '摘要里不带例外等详情');
+  assert.ok(!tool.includes(long), '摘要截断了约定内容');
+  assert.match(tool, /约定…/);
+  const file = phasePrompt({ phase, index: 0, total: 1, rules, description: '新约定', receiptPath: '/tmp/r.json', rulesFile: '/tmp/rules.json', lang: 'zh' });
+  assert.match(file, /\/tmp\/rules\.json/);
+});

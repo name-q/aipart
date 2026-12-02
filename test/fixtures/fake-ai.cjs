@@ -54,7 +54,11 @@ function receiptFor(prompt, root) {
   if (step === 'checks') return { rules: [landed('初始规则')] };
   if (step === 'plan') {
     const title = field(prompt, '用户的约定：') || '新规则';
+    // 约定里写「同上 #N」时，模拟 AI 判断为和第 N 条规则重复；「改 #N」「例外 #N」同理。
+    const ref = title.match(/(同上|改|例外) #(\d+)/);
+    const type = ref ? { 同上: 'same', 改: 'update', 例外: 'conflict' }[ref[1]] : 'new';
     return {
+      match: ref ? { type, no: Number(ref[2]), reason: '相关规则' } : { type: 'new' },
       rules: [
         {
           title,

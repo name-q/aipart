@@ -123,6 +123,7 @@ test('网关连接直接调用 Messages 接口，不启动本机 Claude Code', a
               input: {
                 receipt: plan
                   ? {
+                      match: { type: 'new' },
                       rules: [
                         {
                           title: '公共数据处理',
@@ -245,7 +246,7 @@ test('本机 Claude Code 在后台运行，完整权限时跳过权限确认', a
       'const plan=prompt.includes("任务：设计新规则");',
       'const say=e=>console.log(JSON.stringify(e));',
       'say({type:"assistant",message:{content:[{type:"tool_use",name:"Edit",input:{file_path:"src/a.js"}}]}});',
-      'const out=analyze?{archive:{files:[],summary:"本机项目"}}:plan?{rules:[{title:"禁用 event",content:"禁止定义 event 方法",stages:{code:"error"}}]}:' +
+      'const out=analyze?{archive:{files:[],summary:"本机项目"}}:plan?{match:{type:"new"},rules:[{title:"禁用 event",content:"禁止定义 event 方法",stages:{code:"error"}}]}:' +
         JSON.stringify(receipt) +
         ';',
       'if(at<0){console.log(JSON.stringify({type:"result",is_error:false,result:JSON.stringify(out),permission_denials:[]}));process.exit(0);}',
