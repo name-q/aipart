@@ -57,8 +57,11 @@ function receiptFor(prompt, root) {
     // 约定里写「同上 #N」时，模拟 AI 判断为和第 N 条规则重复；「改 #N」「例外 #N」同理。
     const ref = title.match(/(同上|改|例外) #(\d+)/);
     const type = ref ? { 同上: 'same', 改: 'update', 例外: 'conflict' }[ref[1]] : 'new';
+    // 「#N」指摘要里的第 N 条，回执里用它的 id。
+    const summaries = JSON.parse(field(prompt, '现有规则（摘要）：') || '[]');
+    const id = ref ? summaries[Number(ref[2]) - 1]?.id : undefined;
     return {
-      match: ref ? { type, no: Number(ref[2]), reason: '相关规则' } : { type: 'new' },
+      match: ref ? { type, id, reason: '相关规则' } : { type: 'new' },
       rules: [
         {
           title,

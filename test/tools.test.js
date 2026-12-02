@@ -452,11 +452,11 @@ test('get_rule 按序号返回规则详情，序号不存在时说明原因', as
   const { executeTool, toolSpecs } = await import('../lib/task/tools.js');
   assert.ok(toolSpecs('zh', { withRules: true }).some((spec) => spec.name === 'get_rule'));
   assert.ok(!toolSpecs('zh').some((spec) => spec.name === 'get_rule'));
-  const ruleDetails = [{ no: 2, title: '禁止 eval', exceptions: '无' }];
-  const hit = await executeTool({ root: process.cwd(), call: { name: 'get_rule', args: { no: 2 } }, ruleDetails, lang: 'zh' });
+  const ruleDetails = [{ id: 'r2', title: '禁止 eval', exceptions: '无' }];
+  const hit = await executeTool({ root: process.cwd(), call: { name: 'get_rule', args: { id: 'r2' } }, ruleDetails, lang: 'zh' });
   assert.equal(JSON.parse(hit.content).title, '禁止 eval');
-  const miss = await executeTool({ root: process.cwd(), call: { name: 'get_rule', args: { no: 9 } }, ruleDetails, lang: 'en' });
-  assert.match(miss.content, /No rule with number 9/);
+  const miss = await executeTool({ root: process.cwd(), call: { name: 'get_rule', args: { id: 'r9' } }, ruleDetails, lang: 'en' });
+  assert.match(miss.content, /No rule with id r9/);
 });
 
 test('模型给出无法解析的工具参数时退回重发，不中断任务', async () => {

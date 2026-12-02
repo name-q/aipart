@@ -208,32 +208,19 @@ test('旧工具停用后可重新选择提供方，已有文档继续生效', as
   assert.ok(fs.existsSync(path.join(root, 'AGENTS.md')));
 });
 
-test('旧规则补上的序号不会因为新增或删除规则而变化', async (t) => {
-  const { deleteRule, numberRules } = await import('../lib/project/rules.js');
+test('序号按创建顺序连续编号，删除后后面的往前补，不写进规则记录', async (t) => {
+  const { deleteRule } = await import('../lib/project/rules.js');
   const root = fixture(t);
   apply(root, init(root, 'openai'));
-  // 模拟旧版数据：四条规则都没有序号。
-  const old = ['甲', '乙', '丙', '丁'].map((title) =>
-    normalizeRule({ title, content: title, enabled: title !== '乙' }, { root }),
-  );
-  for (const rule of old) {
-    const entry = saveRule(root, rule);
-    const raw = JSON.parse(entry.after);
-    delete raw.no;
-    entry.after = JSON.stringify(raw);
-    apply(root, [entry]);
-  }
-  const before = new Map(rules(root).map((rule) => [rule.id, rule.no]));
-  assert.deepEqual([...before.values()].sort(), [1, 2, 3, 4]);
-  // 新增一条：旧规则的序号不变，新规则排在后面。
-  apply(root, [saveRule(root, normalizeRule({ title: '戊', content: '戊' }, { root }))]);
-  for (const rule of rules(root))
-    if (before.has(rule.id)) assert.equal(rule.no, before.get(rule.id), rule.title + ' 的序号变了');
-  assert.equal(rules(root).find((rule) => rule.title === '戊').no, 5);
-  // 删除一条：其余规则序号不变。
+  for (const title of ['甲', '乙', '丙', '丁'])
+    apply(root, [saveRule(root, normalizeRule({ title, content: title }, { root }))]);
+  assert.deepEqual(rules(root).map((rule) => [rule.no, rule.title]), [[1, '甲'], [2, '乙'], [3, '丙'], [4, '丁']]);
   const second = rules(root).find((rule) => rule.title === '乙');
   apply(root, deleteRule(root, second));
-  for (const rule of rules(root))
-    if (before.has(rule.id)) assert.equal(rule.no, before.get(rule.id), rule.title + ' 的序号变了');
-  assert.deepEqual(numberRules([{ no: 3 }, {}, {}]).map((rule) => rule.no), [1, 2, 3]);
+  assert.deepEqual(rules(root).map((rule) => [rule.no, rule.title]), [[1, '甲'], [2, '丙'], [3, '丁']]);
+  // 改动一条规则不影响它的位置。
+  const first = rules(root)[0];
+  apply(root, [saveRule(root, { ...first, content: '甲改' }, first)]);
+  assert.equal(rules(root)[0].title, '甲');
+  assert.ok(!/"no"/.test(read(root, '@data/rules/' + first.id)), '序号不保存');
 });
