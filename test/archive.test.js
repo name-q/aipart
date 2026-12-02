@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { apply } from '../lib/files.js';
+import { apply } from '../lib/project/files.js';
 import {
   archiveEdits,
   archiveState,
   normalizeArchive,
   readArchive,
-} from '../lib/archive.js';
-import { init } from '../lib/project.js';
+} from '../lib/project/archive.js';
+import { init } from '../lib/project/project.js';
 
 function fixture(t) {
   const root = fs.realpathSync(

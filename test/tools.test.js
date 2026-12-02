@@ -5,8 +5,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-import { apiTurn } from '../lib/api-client.js';
-import { executeTool, runToolTask } from '../lib/tools.js';
+import { apiTurn } from '../lib/ai/api-client.js';
+import { executeTool, runToolTask } from '../lib/task/tools.js';
 
 function fixture(t) {
   const root = fs.realpathSync(
@@ -248,7 +248,7 @@ test('OpenAI Responses 格式回放工具调用，ChatGPT 登录走流式响应'
   const root = fixture(t);
   fs.writeFileSync(path.join(root, 'a.txt'), 'hello');
   const { useApiKey, useChatGPT, clearApiCredential } = await import(
-    '../lib/api-client.js'
+    '../lib/ai/api-client.js'
   );
   const nativeFetch = globalThis.fetch;
   t.after(() => {
@@ -321,7 +321,7 @@ test('OpenAI Responses 格式回放工具调用，ChatGPT 登录走流式响应'
 
 test('回执格式不对时退回给模型修正，级别写成字符串也能识别', async (t) => {
   const root = fixture(t);
-  const { parseReceipt } = await import('../lib/task.js');
+  const { parseReceipt } = await import('../lib/task/task.js');
   const parsed = parseReceipt(root, {
     rules: [
       {
@@ -434,7 +434,7 @@ test('设计这一步只读，写文件会被拒绝', async (t) => {
 });
 
 test('任务说明要求独立配置文件，停用规则时从文档里删掉', async () => {
-  const { phasePrompt, systemPrompt } = await import('../lib/task.js');
+  const { phasePrompt, systemPrompt } = await import('../lib/task/task.js');
   assert.match(systemPrompt, /不要写进 package\.json/);
   const prompt = phasePrompt({
     phase: {

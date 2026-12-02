@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { apply, change, json, read, recover, target } from '../lib/files.js';
-import { init } from '../lib/project.js';
-import { normalizeRule, rules, saveRule, snapshot } from '../lib/rules.js';
-import { archiveEdits } from '../lib/archive.js';
+import { apply, change, json, read, recover, target } from '../lib/project/files.js';
+import { init } from '../lib/project/project.js';
+import { normalizeRule, rules, saveRule, snapshot } from '../lib/project/rules.js';
+import { archiveEdits } from '../lib/project/archive.js';
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-'));
@@ -142,8 +142,8 @@ test('验证失败时恢复待审文件和旧配置', (t) => {
 
 test('旧版规则库改名为 .aipart 后规则保持不变，冲突时停止', async (t) => {
   const root = fixture(t);
-  const { project, findRoot } = await import('../lib/project.js');
-  const { renameDatabase } = await import('../lib/storage.js');
+  const { project, findRoot } = await import('../lib/project/project.js');
+  const { renameDatabase } = await import('../lib/project/storage.js');
   apply(root, init(root, 'openai'));
   fs.renameSync(path.join(root, '.aipart'), path.join(root, '.aipart.sqlite'));
   fs.mkdirSync(path.join(root, 'src'));
@@ -167,7 +167,7 @@ test('旧版规则库改名为 .aipart 后规则保持不变，冲突时停止',
 
 test('自动清理旧版留下的空 .aipart 目录，目录里有文件时停止', async (t) => {
   const root = fixture(t);
-  const { renameDatabase } = await import('../lib/storage.js');
+  const { renameDatabase } = await import('../lib/project/storage.js');
   fs.mkdirSync(path.join(root, '.aipart/local'), { recursive: true });
   fs.mkdirSync(path.join(root, '.aipart/rules'));
   assert.equal(renameDatabase(root), false);
@@ -183,7 +183,7 @@ test('自动清理旧版留下的空 .aipart 目录，目录里有文件时停�
 
 test('旧工具停用后可重新选择提供方，已有文档继续生效', async (t) => {
   const root = fixture(t);
-  const { project, manifest } = await import('../lib/project.js');
+  const { project, manifest } = await import('../lib/project/project.js');
   apply(root, init(root, 'openai'));
   const old = project(root);
   apply(root, [

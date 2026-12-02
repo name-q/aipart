@@ -5,13 +5,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
-import { signInWithChatGPT } from '../lib/chatgpt-auth.js';
+import { signInWithChatGPT } from '../lib/auth/chatgpt-auth.js';
 import {
   apiModels,
   apiReply,
   useApiKey,
   useChatGPT,
-} from '../lib/api-client.js';
+} from '../lib/ai/api-client.js';
 
 test('浏览器授权后读取账号模型目录，并流式执行用户选中的模型', async (t) => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'aipart-chatgpt-'));

@@ -8,15 +8,15 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
-import { withDatabase } from '../lib/storage.js';
+import { withDatabase } from '../lib/project/storage.js';
 
 const { receiptFor } = createRequire(import.meta.url)('./fixtures/fake-ai.cjs');
 
 const run = promisify(execFile);
 const cli = fileURLToPath(new URL('../bin/aipart.js', import.meta.url));
-const sessionUrl = new URL('../lib/credential-session.js', import.meta.url)
+const sessionUrl = new URL('../lib/auth/credential-session.js', import.meta.url)
   .href;
-const apiUrl = new URL('../lib/api-client.js', import.meta.url).href;
+const apiUrl = new URL('../lib/ai/api-client.js', import.meta.url).href;
 
 test('下次启动复用登录及原服务地址，401 清除记录', async (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-login-reuse-'));

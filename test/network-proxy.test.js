@@ -5,7 +5,7 @@ import {
   fetchWithProxy,
   parseMacProxy,
   proxyEnvironment,
-} from '../lib/network-proxy.js';
+} from '../lib/ai/network-proxy.js';
 
 test('提取 macOS Web 代理并保留域名排除项', () => {
   const settings = parseMacProxy(`

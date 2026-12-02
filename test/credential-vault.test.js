@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { credentialVault } from '../lib/credential-vault.js';
-import { withDatabase, databaseName } from '../lib/storage.js';
+import { credentialVault } from '../lib/auth/credential-vault.js';
+import { withDatabase, databaseName } from '../lib/project/storage.js';
 
 test('项目 SQLite 只保存密文且本机密钥可复用，其他机器只读取自己的登录', (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-vault-'));

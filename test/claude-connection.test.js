@@ -7,13 +7,13 @@ import {
   configureClaude,
   claudeEnv,
   useLocalClaude,
-} from '../lib/claude-connection.js';
-import { modelCatalog } from '../lib/client.js';
-import { apply } from '../lib/files.js';
-import { init } from '../lib/project.js';
-import { rules } from '../lib/rules.js';
-import { runTask } from '../lib/session.js';
-import { archiveEdits } from '../lib/archive.js';
+} from '../lib/ai/claude-connection.js';
+import { modelCatalog } from '../lib/ai/client.js';
+import { apply } from '../lib/project/files.js';
+import { init } from '../lib/project/project.js';
+import { rules } from '../lib/project/rules.js';
+import { runTask } from '../lib/task/session.js';
+import { archiveEdits } from '../lib/project/archive.js';
 
 test('官方 Key 使用 Anthropic 地址，并隔离继承的网关字段', async (t) => {
   const originalFetch = globalThis.fetch;
