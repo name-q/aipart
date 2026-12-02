@@ -458,3 +458,25 @@ test('get_rule 按序号返回规则详情，序号不存在时说明原因', as
   const miss = await executeTool({ root: process.cwd(), call: { name: 'get_rule', args: { no: 9 } }, ruleDetails, lang: 'en' });
   assert.match(miss.content, /No rule with number 9/);
 });
+
+test('模型给出无法解析的工具参数时退回重发，不中断任务', async () => {
+  const { runToolTask } = await import('../lib/task/tools.js');
+  const replies = [
+    { calls: [{ id: 'a', name: 'read_file', args: { [Symbol.for('aipart.badArguments')]: true } }] },
+    { calls: [{ id: 'b', name: 'submit', args: { receipt: { files: [] } } }] },
+  ];
+  const seen = [];
+  const result = await runToolTask({
+    root: process.cwd(),
+    name: 'deepseek',
+    turns: [{ role: 'user', content: '任务' }],
+    ask: async ({ turns }) => {
+      seen.push(turns.at(-1));
+      return replies.shift();
+    },
+    validate: (receipt) => receipt,
+    lang: 'zh',
+  });
+  assert.deepEqual(result.receipt, { files: [] });
+  assert.match(seen[1].content, /不是合法的 JSON/);
+});
