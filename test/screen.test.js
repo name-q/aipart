@@ -171,3 +171,31 @@ test('全屏界面：内容超出一屏时，按一次 ↓ 光标就移到下一
   term.press('\r');
   assert.equal(await picked, 'b');
 });
+
+test('全屏界面：clear 清掉之前的记录，退出时完整记录仍然打印', async (t) => {
+  const term = fakeTerminal();
+  const { createScreenShell } = await import('../lib/ui/screen.js');
+  const shell = await createScreenShell({
+    noSplash: true,
+    noAnimation: true,
+    io: { stdout: term.stdout, stdin: term.stdin },
+  });
+  let closed = false;
+  t.after(() => closed || shell.close());
+  shell.heading('项目控制台');
+  shell.panel('需要处理', ['落地失败：旧规则']);
+  await wait();
+  assert.match(term.text(), /落地失败：旧规则/);
+  shell.clear();
+  shell.phase({ index: 0, total: 2, label: '设计新规则' });
+  term.reset();
+  await wait();
+  assert.doesNotMatch(term.text(), /落地失败：旧规则/);
+  assert.match(term.text(), /设计新规则/);
+  term.reset();
+  shell.close();
+  closed = true;
+  const printed = term.text();
+  assert.match(printed, /落地失败：旧规则/);
+  assert.match(printed, /设计新规则/);
+});
