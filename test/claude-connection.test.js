@@ -248,7 +248,8 @@ test('本机 Claude Code 在后台运行，完整权限时跳过权限确认', a
       'const out=analyze?{archive:{files:[],summary:"本机项目"}}:plan?{rules:[{title:"禁用 event",content:"禁止定义 event 方法",stages:{code:"error"}}]}:' +
         JSON.stringify(receipt) +
         ';',
-      'if(full||analyze||plan)fs.writeFileSync(prompt.slice(at+marker.length).trim(),JSON.stringify(out));',
+      'if(at<0){console.log(JSON.stringify({type:"result",is_error:false,result:JSON.stringify(out),permission_denials:[]}));process.exit(0);}',
+      'if(full)fs.writeFileSync(prompt.slice(at+marker.length).trim(),JSON.stringify(out));',
       'say({type:"result",is_error:false,result:"done",permission_denials:full?[]:[{tool_name:"Edit"}]});',
     ].join('\n'),
     { mode: 0o755 },

@@ -33,14 +33,17 @@ function fakeClaude(root, { write = true, failOn } = {}) {
               ')){console.log(JSON.stringify({type:"result",is_error:true,result:"模拟中断"}));process.exit(1);}',
           ]
         : []),
+      'const marker="完成后把回执写入：";',
+      'const direct=!prompt.includes(marker);',
+      'let result="ok";',
       ...(write
         ? [
-            'const marker="完成后把回执写入：";',
-            'const file=prompt.slice(prompt.lastIndexOf(marker)+marker.length).trim();',
-            'fs.writeFileSync(file,JSON.stringify(receiptFor(prompt,process.cwd())));',
+            'const receipt=JSON.stringify(receiptFor(prompt,process.cwd()));',
+            'if(direct)result=receipt;',
+            'else fs.writeFileSync(prompt.slice(prompt.lastIndexOf(marker)+marker.length).trim(),receipt);',
           ]
         : []),
-      'console.log(JSON.stringify({type:"result",is_error:false,result:"ok"}));',
+      'console.log(JSON.stringify({type:"result",is_error:false,result}));',
     ].join('\n'),
     { mode: 0o755 },
   );
