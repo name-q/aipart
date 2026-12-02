@@ -34,8 +34,9 @@ function fakeTerminal() {
     stdin.emit('data', text);
   };
   const text = () => frame.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+  const raw = () => frame;
   const reset = () => (frame = '');
-  return { stdout, stdin, press, text, reset };
+  return { stdout, stdin, press, text, raw, reset };
 }
 
 const wait = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,11 +75,18 @@ test('全屏界面：菜单按键选择、时间线、步骤和中断', async (t
   shell.phase({ index: 1, total: 3, label: '补全文档' });
   shell.notify('  ◇ 读取 package.json');
   shell.notify('  ◇ 读取 src/index.js');
-  await wait();
-  // 读文件只在固定的一行显示最新一条，不进时间线。
+  await wait(200);
+  // 读文件只在底部一闪而过，不进时间线。
   let screen = term.text();
   assert.match(screen, /第 2\/3 步 · 补全文档/);
-  assert.match(screen, /·\s+读取 src\/index\.js\s+· 已操作 2 次/);
+  assert.match(screen, /› 读取 package\.json/);
+  await wait(1200);
+  assert.match(term.text(), /› 读取 src\/index\.js/);
+  await wait(1200);
+  term.reset();
+  shell.status('x');
+  await wait();
+  assert.doesNotMatch(term.text(), /› 读取/, '播完就消失，不循环');
   term.reset();
   shell.notify('  ◆ 写入 docs/DEVELOPMENT.md');
   shell.notify('  ✓ 改动 docs/DEVELOPMENT.md');
@@ -258,3 +266,32 @@ test('全屏界面：带序号的列表输入 11 直接跳到第 11 条，回车
   term.press('\r');
   assert.equal(await again, 'r2');
 });
+
+test('全屏界面：不用灰色，内联脚本命令显示成一句说明', async (t) => {
+  const term = fakeTerminal();
+  const prev = process.env.COLORTERM;
+  process.env.COLORTERM = 'truecolor';
+  process.env.FORCE_COLOR = '3';
+  t.after(() => {
+    if (prev === undefined) delete process.env.COLORTERM;
+    else process.env.COLORTERM = prev;
+    delete process.env.FORCE_COLOR;
+  });
+  const { createScreenShell } = await import('../lib/ui/screen.js?colors');
+  const shell = await createScreenShell({ noSplash: true, noAnimation: true, io: { stdout: term.stdout, stdin: term.stdin } });
+  t.after(() => shell.close());
+  shell.heading('项目控制台', '说明');
+  shell.phase({ index: 0, total: 2, label: '设计新规则' });
+  shell.notify("  ◆ 执行 python3 - <<'PY'\nimport io\nPY", 'command');
+  shell.notify("  ◆ 执行 cd src && node <<'JS'\nconsole.log(1)\nJS", 'command');
+  shell.choose('下一步', [{ value: 'a', name: '查看规则', description: '约定和落地记录' }]);
+  await wait(150);
+  const raw = term.raw();
+  for (const gray of ['140;129;117', '58;51;43', '38;5;245', '\x1b[2m', '\x1b[90m'])
+    assert.ok(!raw.includes(gray), '出现了灰色：' + JSON.stringify(gray));
+  const text = term.text();
+  assert.match(text, /执行 运行 python3 脚本/);
+  assert.match(text, /执行 cd src && 运行 node 脚本/);
+  assert.doesNotMatch(text, /<<'PY'/);
+});
+
