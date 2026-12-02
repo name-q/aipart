@@ -15,7 +15,11 @@ import {
   suspend,
   stagesLabels,
   ruleDetails,
+  useShell,
+  currentShell,
 } from '../lib/ui.js';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 import { apply, change, json, read, recover } from '../lib/files.js';
 import { agents, findRoot, init, manifest } from '../lib/project.js';
 import { snapshot, rules, saveRule, stageNames } from '../lib/rules.js';
@@ -165,6 +169,21 @@ function receiptLines(receipt) {
     ...receipt.unfinished.map((item) => '未完成 · ' + item),
   ];
 }
+const toolVerbs = {
+  list_files: '列出',
+  read_file: '读取',
+  search: '搜索',
+  Read: '读取',
+  Glob: '查找',
+  Grep: '搜索',
+  LS: '列出',
+  WebFetch: '访问',
+  WebSearch: '搜索网页',
+  TodoWrite: '更新计划',
+  Task: '子任务',
+};
+const writeTools = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+const commandTools = new Set(['Bash', 'BashOutput']);
 function printEvent(event) {
   if (event.type === 'phase')
     notify(
@@ -178,13 +197,13 @@ function printEvent(event) {
         event.label +
         (event.skipped ? '（上次已完成）' : ''),
     );
-  if (event.type === 'tool')
-    notify(
-      '  ◇ ' +
-        event.name +
-        ' ' +
-        String(event.path ?? event.query ?? '').slice(0, 120),
-    );
+  if (event.type === 'tool') {
+    const target = String(event.path ?? event.query ?? '').slice(0, 160);
+    const name = toolVerbs[event.name] ?? event.name;
+    if (writeTools.has(event.name)) notify('  ◆ 写入 ' + target);
+    else if (commandTools.has(event.name)) notify('  ◆ 执行 ' + target);
+    else notify('  ◇ ' + name + ' ' + target);
+  }
   if (event.type === 'write') notify('  ◆ 写入 ' + event.path);
   if (event.type === 'command') notify('  ◆ 执行 ' + event.command);
   if (event.type === 'done' && event.lines.length)
@@ -216,6 +235,7 @@ async function main() {
       model: { type: 'string' },
       docs: { type: 'string' },
       'full-access': { type: 'boolean' },
+      plain: { type: 'boolean' },
     },
   });
   if (values.version) return console.log('0.1.0');
@@ -232,6 +252,7 @@ async function main() {
         'aipart ai use <工具> [--team]',
         '',
         '--full-access  AI 写文件和执行命令时不再逐项询问（本次运行有效）',
+        '--plain        不使用全屏界面，按行输出',
         'aipart recover',
       ].join('\n'),
     );
@@ -239,6 +260,35 @@ async function main() {
   if (renameDatabase(root))
     console.error('项目数据已从 .aipart.sqlite 改名为 .aipart，请一并提交。');
   const credentials = credentialSession(root);
+  const fullScreen =
+    tty &&
+    !values.plain &&
+    !values.json &&
+    !values.yes &&
+    process.env.AIPART_PLAIN !== '1' &&
+    process.env.TERM !== 'dumb' &&
+    !['recover', 'enable', 'disable'].includes(first);
+  if (fullScreen) {
+    let branch = '';
+    try {
+      branch = execFileSync('git', ['branch', '--show-current'], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+    } catch {
+      branch = '';
+    }
+    const { createScreenShell } = await import('../lib/ui/screen.js');
+    useShell(
+      await createScreenShell({
+        project: path.basename(root),
+        branch,
+        noSplash: process.env.AIPART_NO_SPLASH === '1',
+        noAnimation: process.env.AIPART_NO_ANIMATION === '1' || 'CI' in process.env,
+      }),
+    );
+  }
   if (first === 'recover') return recover(root);
   let cmd = first;
   if (!cmd)
@@ -531,6 +581,12 @@ async function main() {
       if (!prepared) return null;
       const access = await chooseAccess({ ask: initial });
       const route = taskRoute(ai);
+      currentShell().status?.(
+        toolNames[ai] +
+          (prepared.model ? ' · ' + prepared.model : '') +
+          ' · ' +
+          (access === 'full' ? '完整权限' : '逐项确认'),
+      );
       panel('交给 ' + toolNames[ai], [
         route === 'claude-cli'
           ? '使用本机 Claude Code 在后台执行，过程显示在下方。'
@@ -675,6 +731,18 @@ async function main() {
     for (;;) {
       const state = snapshot(root);
       const enabled = state.rules.filter((rule) => rule.enabled);
+      currentShell().clearSteps?.();
+      currentShell().status?.(
+        (toolNames[state.ai] ?? '未选择工具') +
+          ' · ' +
+          (savedAccess() === 'full' ? '完整权限' : '逐项确认') +
+          ' · ' +
+          enabled.length +
+          '/' +
+          state.rules.length +
+          ' 启用' +
+          (state.issues.length ? ' · ' + state.issues.length + ' 项需要处理' : ''),
+      );
       heading(
         '项目控制台',
         (toolNames[state.ai] ?? '请选择工具') +
@@ -718,7 +786,7 @@ async function main() {
                   (rule.status === 'landed'
                     ? ''
                     : ' · ' + statusLabels[rule.status]),
-                rule.scope,
+                rule.scope === '.' ? undefined : '范围 ' + rule.scope,
               ),
             ),
             choice('', '返回'),
@@ -892,8 +960,13 @@ async function main() {
   }
   throw Error('未知命令：' + [cmd, ...args].join(' '));
 }
-main().catch((e) => {
-  if (stopped(e)) return;
-  console.error(e.message);
-  process.exitCode = 1;
-});
+main()
+  .catch((e) => {
+    if (stopped(e)) return;
+    process.exitCode = 1;
+    return e;
+  })
+  .then((error) => {
+    currentShell().close?.();
+    if (error instanceof Error) console.error(error.message);
+  });
