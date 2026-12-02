@@ -435,7 +435,7 @@ test('设计这一步只读，写文件会被拒绝', async (t) => {
 
 test('任务说明要求独立配置文件，停用规则时从文档里删掉', async () => {
   const { phasePrompt, systemPrompt } = await import('../lib/task/task.js');
-  assert.match(systemPrompt, /不要写进 package\.json/);
+  assert.match(systemPrompt('zh'), /不要写进 package\.json/);
   const prompt = phasePrompt({
     phase: {
       kind: 'land',
