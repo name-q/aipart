@@ -215,6 +215,13 @@ test('新规则和已有规则重复时不新建，同一件事时修改原规�
   state = JSON.parse(call('check', '--json'));
   assert.deepEqual(state.rules.map((rule) => rule.no), [1, 2]);
 
+  // 停用的规则被重新提出时，修改原规则并重新启用。
+  call('disable', '1');
+  call('ask', '改 #1 重新启用', '--yes', '--full-access');
+  state = JSON.parse(call('check', '--json'));
+  assert.equal(state.rules.find((rule) => rule.no === 1).enabled, true);
+  assert.equal(state.rules.length, 2);
+
   // 可以用序号开关规则。
   call('disable', '2');
   state = JSON.parse(raw('check', '--json').stdout);
