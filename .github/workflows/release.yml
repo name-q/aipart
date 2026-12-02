@@ -1,13 +1,15 @@
 name: Release
 
 # 推送 v* 标签时发布到 npm。标签必须和 package.json 的版本一致，例如 v0.1.0。
+# 用 npm 可信发布：npm 网站上登记了本仓库的这个文件，GitHub 给这次构建发临时凭证，
+# 不需要保存任何 npm 令牌。改文件名或仓库名时，要同步改 npm 上的登记。
 on:
   push:
     tags: ['v*']
 
 permissions:
   contents: read
-  id-token: write # npm provenance：在 npm 页面上标明包由这个仓库的这次构建发布
+  id-token: write # 可信发布和来源证明都靠这个临时凭证
 
 concurrency:
   group: release
@@ -20,7 +22,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          # 可信发布需要 npm 11.5.1 以上，Node 24 自带的 npm 满足。
+          node-version: 24.x
           cache: npm
           registry-url: https://registry.npmjs.org
       - name: Check tag matches package.json
@@ -30,8 +33,11 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
             exit 1
           fi
+      - name: Check npm supports trusted publishing
+        run: |
+          npm --version
+          node -e "const [a,b,c]=process.argv[1].split('.').map(Number); if (a<11||(a===11&&(b<5||(b===5&&c<1)))) { console.error('::error::npm '+process.argv[1]+' is too old for trusted publishing; need 11.5.1+'); process.exit(1) }" "$(npm --version)"
       - run: npm ci
       - run: npm run check
-      - run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # 可信发布下 npm 自动附上来源证明，不用再加 --provenance。
+      - run: npm publish --access public
