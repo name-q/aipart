@@ -1,6 +1,6 @@
 {
   "name": "aipart",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "One rulebook for every AI on your team: shared project docs, rules and checks for Claude Code, Codex, DeepSeek and more.",
   "keywords": [
     "ai",
