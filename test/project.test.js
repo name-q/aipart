@@ -207,3 +207,33 @@ test('旧工具停用后可重新选择提供方，已有文档继续生效', as
   assert.deepEqual(state.docs, ['exec-plans']);
   assert.ok(fs.existsSync(path.join(root, 'AGENTS.md')));
 });
+
+test('旧规则补上的序号不会因为新增或删除规则而变化', async (t) => {
+  const { deleteRule, numberRules } = await import('../lib/project/rules.js');
+  const root = fixture(t);
+  apply(root, init(root, 'openai'));
+  // 模拟旧版数据：四条规则都没有序号。
+  const old = ['甲', '乙', '丙', '丁'].map((title) =>
+    normalizeRule({ title, content: title, enabled: title !== '乙' }, { root }),
+  );
+  for (const rule of old) {
+    const entry = saveRule(root, rule);
+    const raw = JSON.parse(entry.after);
+    delete raw.no;
+    entry.after = JSON.stringify(raw);
+    apply(root, [entry]);
+  }
+  const before = new Map(rules(root).map((rule) => [rule.id, rule.no]));
+  assert.deepEqual([...before.values()].sort(), [1, 2, 3, 4]);
+  // 新增一条：旧规则的序号不变，新规则排在后面。
+  apply(root, [saveRule(root, normalizeRule({ title: '戊', content: '戊' }, { root }))]);
+  for (const rule of rules(root))
+    if (before.has(rule.id)) assert.equal(rule.no, before.get(rule.id), rule.title + ' 的序号变了');
+  assert.equal(rules(root).find((rule) => rule.title === '戊').no, 5);
+  // 删除一条：其余规则序号不变。
+  const second = rules(root).find((rule) => rule.title === '乙');
+  apply(root, deleteRule(root, second));
+  for (const rule of rules(root))
+    if (before.has(rule.id)) assert.equal(rule.no, before.get(rule.id), rule.title + ' 的序号变了');
+  assert.deepEqual(numberRules([{ no: 3 }, {}, {}]).map((rule) => rule.no), [1, 2, 3]);
+});
