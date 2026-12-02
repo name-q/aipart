@@ -76,3 +76,14 @@ test('停用的规则交给 AI 时不带原来的级别', async () => {
   assert.equal(rule.stages.code, 'warn', '保存的级别不变，重新启用时恢复');
 });
 
+test('落实规则的步骤按这次的改动命名，任务说明仍写落实规则', async () => {
+  const { phaseLabel, phasePrompt } = await import('../lib/task/task.js');
+  const rule = { id: 'r1', title: 'base64 图片不写进代码', enabled: false, stages: {}, status: 'pending' };
+  const phase = { key: 'land:r1', kind: 'land', rule };
+  assert.equal(phaseLabel(phase, 'zh'), '停用规则：base64 图片不写进代码');
+  assert.equal(phaseLabel({ ...phase, action: 'enable', rule: { ...rule, enabled: true } }, 'zh'), '启用规则：base64 图片不写进代码');
+  assert.equal(phaseLabel({ ...phase, action: 'adjust', rule: { ...rule, enabled: true } }, 'zh'), '调整规则：base64 图片不写进代码');
+  const prompt = phasePrompt({ phase, index: 0, total: 1, rules: [rule], receiptPath: '/tmp/r.json', lang: 'zh' });
+  assert.match(prompt, /^任务：落实规则：base64/);
+});
+
