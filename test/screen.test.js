@@ -224,3 +224,37 @@ test('全屏界面：英文选项在空格处折行，不把单词拆开', async
   assert.doesNotMatch(menu, /th\s*\n\s*em/);
 });
 
+
+test('全屏界面：带序号的列表输入 11 直接跳到第 11 条，回车选中', async (t) => {
+  const term = fakeTerminal();
+  const { createScreenShell } = await import('../lib/ui/screen.js');
+  const shell = await createScreenShell({
+    noSplash: true,
+    noAnimation: true,
+    io: { stdout: term.stdout, stdin: term.stdin },
+  });
+  t.after(() => shell.close());
+  const choices = Array.from({ length: 12 }, (_, i) => ({
+    value: 'r' + (i + 1),
+    name: String(i + 1).padStart(2) + '  ●  规则 ' + (i + 1),
+    no: i + 1,
+  }));
+  const picked = shell.numbered('选择规则', [...choices, { value: '', name: '返回' }]);
+  await wait();
+  assert.match(term.text(), /输入序号直接跳转/);
+  term.press('1');
+  await wait();
+  term.press('1');
+  await wait();
+  assert.match(term.text(), /跳到 #11/);
+  assert.match(term.text(), /❯ 11 {2}● {2}规则 11/);
+  term.press('\r');
+  assert.equal(await picked, 'r11');
+
+  const again = shell.numbered('选择规则', choices);
+  await wait();
+  term.press('2');
+  await wait();
+  term.press('\r');
+  assert.equal(await again, 'r2');
+});

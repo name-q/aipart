@@ -104,8 +104,8 @@ aipart creates missing files only. Existing files are never overwritten. The AI 
 | `aipart` | Open the dashboard, or start `init` in a new project |
 | `aipart init` | Set up the project, or re-align an existing one |
 | `aipart ask "<rule>"` | Add or change a rule |
-| `aipart enable <id> [code\|commit\|ci] [warn\|error]` | Turn a rule or one stage on |
-| `aipart disable <id> [code\|commit\|ci]` | Turn a rule or one stage off |
+| `aipart enable <no> [code\|commit\|ci] [warn\|error]` | Turn a rule or one stage on. `<no>` is the rule number shown in the dashboard |
+| `aipart disable <no> [code\|commit\|ci]` | Turn a rule or one stage off |
 | `aipart sync` | Let the AI re-check the project and land pending rules |
 | `aipart check [--json]` | Read-only status, no AI calls, exits 1 on problems. Use it in CI |
 | `aipart ai use <tool> [--team]` | Switch your AI. `--team` also changes the project default |

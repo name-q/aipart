@@ -104,8 +104,8 @@ aipart 只创建缺少的文件，不覆盖已有文件，由 AI 在原有内容
 | `aipart` | 打开控制台；新项目直接进入 `init` |
 | `aipart init` | 接入项目，或重新对齐已接入的项目 |
 | `aipart ask "<约定>"` | 新增或修改规则 |
-| `aipart enable <编号> [code\|commit\|ci] [warn\|error]` | 启用规则或其中一个位置 |
-| `aipart disable <编号> [code\|commit\|ci]` | 停用规则或其中一个位置 |
+| `aipart enable <序号> [code\|commit\|ci] [warn\|error]` | 启用规则或其中一个位置。序号就是控制台里规则前的数字 |
+| `aipart disable <序号> [code\|commit\|ci]` | 停用规则或其中一个位置 |
 | `aipart sync` | 让 AI 核对项目，处理待落地的规则 |
 | `aipart check [--json]` | 只读状态，不调用 AI，有问题时退出码为 1，可以放进 CI |
 | `aipart ai use <工具> [--team]` | 切换个人使用的 AI；加 `--team` 同时修改项目推荐值 |
