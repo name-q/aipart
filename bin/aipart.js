@@ -49,7 +49,11 @@ import {
   hasCredential,
 } from '../lib/api-client.js';
 import { signInWithChatGPT } from '../lib/chatgpt-auth.js';
-import { configureClaude, claudeCredential } from '../lib/claude-connection.js';
+import {
+  configureClaude,
+  claudeCredential,
+  claudeGateway,
+} from '../lib/claude-connection.js';
 import { credentialSession } from '../lib/credential-session.js';
 
 const toolNames = {
@@ -82,7 +86,9 @@ const cancel = () => Object.assign(Error('已取消'), { name: 'ExitPromptError'
 const stopped = (error) =>
   error.name === 'ExitPromptError' || error.name === 'AbortPromptError';
 const authError = (error) =>
-  ['AUTH_INVALID', 'AUTH_REQUIRED'].includes(error.code);
+  ['AUTH_INVALID', 'AUTH_REQUIRED', 'KEY_MISSING'].includes(error.code);
+// 走服务地址的 Claude 不提供 claude auth login，避免改动用户本机的登录状态。
+const offersLogin = (ai) => isApiClient(ai) || !claudeGateway();
 
 function chooseAgent(selected) {
   return menu(
@@ -407,10 +413,14 @@ async function main() {
         ),
         ...(!models.length
           ? [
-              choice(
-                'login',
-                isApiClient(ai) ? '输入 API Key 后刷新列表' : '登录后刷新列表',
-              ),
+              ...(offersLogin(ai)
+                ? [
+                    choice(
+                      'login',
+                      isApiClient(ai) ? '输入 API Key 后刷新列表' : '登录后刷新列表',
+                    ),
+                  ]
+                : []),
               choice('refresh', '重新读取模型'),
             ]
           : []),
@@ -563,7 +573,7 @@ async function main() {
         if (!tty) throw error;
         panel('连接未完成', [error.message]);
         const next = await menu('接下来怎么做？', [
-          choice('login', '重新登录或输入 Key'),
+          ...(offersLogin(ai) ? [choice('login', '重新登录或输入 Key')] : []),
           ...(ai === 'openai'
             ? [choice('chatgpt', '使用 ChatGPT 登录')]
             : []),
@@ -650,7 +660,9 @@ async function main() {
             : ['AI 已经改过的文件保留在工作区，重试时 AI 会在此基础上继续。']),
         ]);
         const credentialChoices = [
-          choice('login', isApiClient(ai) ? '重新输入 API Key' : '重新登录'),
+          ...(offersLogin(ai)
+            ? [choice('login', isApiClient(ai) ? '重新输入 API Key' : '重新登录')]
+            : []),
           ...(ai === 'openai'
             ? [choice('chatgpt', '使用 ChatGPT 登录')]
             : []),
