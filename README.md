@@ -6,7 +6,7 @@
 
 **One rulebook for every AI on your team.**
 
-Teammates use Claude Code, Codex, DeepSeek, whatever they like. aipart gives all of them the same project docs, the same rules, and the same checks, so the code they write looks like it came from one team.
+Your teammates can each use the AI they prefer, whether that's Claude Code, Codex, or DeepSeek. With aipart, each AI reads the same project docs and follows the same rules. The same checks apply to everyone's code, keeping it consistent across the team.
 
 [![CI](https://github.com/name-q/aipart/actions/workflows/ci.yml/badge.svg)](https://github.com/name-q/aipart/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/aipart?color=fc7b0c)](https://www.npmjs.com/package/aipart)
@@ -21,15 +21,15 @@ Teammates use Claude Code, Codex, DeepSeek, whatever they like. aipart gives all
 
 ## Why
 
-When each person on a team works with a different AI, every AI starts from zero. It doesn't know where routes live, which helpers already exist, or which conventions the team agreed on last week. You end up with five styles in one repo, and rules that only live in someone's chat history.
+When teammates use different AI tools, each AI starts from scratch. It doesn't know where routes are defined, which helpers already exist, or what the team agreed on last week. You end up with five coding styles in one repo while the team's conventions sit in someone's chat history.
 
-aipart fixes the inputs, not the AI:
+aipart gives each AI the same project context and rules, so teammates can keep using the tools they know.
 
-- **A shared project skeleton.** Every AI reads the same `AGENTS.md` and `docs/DEVELOPMENT.md`, and knows where to write what.
-- **Rules that are actually enforced.** Describe a convention in one sentence. An AI wires it into your own lint, commit hooks, and CI, then proves it works.
-- **A project archive.** The AI's analysis of your stack is saved in the repo, so the next AI, from any vendor, picks up where the last one stopped.
+- **A shared project skeleton.** Every AI reads the same `AGENTS.md` and `docs/DEVELOPMENT.md` to learn where each kind of information belongs.
+- **Enforceable team rules.** Describe a convention in one sentence. The AI adds checks to your project's linter, commit hooks, and CI, then verifies that they catch violations.
+- **A project archive.** The AI saves its analysis of your stack in the repo. The next AI can pick up where it left off, even if you switch providers.
 
-aipart itself ships no framework rules and no linters. It keeps the rulebook and the switches, and lets the AI do the project-specific work.
+aipart manages the rules and tracks which ones are enabled. The AI handles the project-specific work. aipart doesn't bundle framework rules or linters.
 
 ## Quick start
 
@@ -38,16 +38,16 @@ cd your-project
 npx aipart init
 ```
 
-`init` walks you through it:
+`init` guides you through setup.
 
-1. **Pick an AI.** OpenAI (API key or sign in with ChatGPT), DeepSeek, or Claude (Anthropic key, a gateway URL + key, or your local Claude Code).
-2. **Describe the project** in one sentence, or skip it.
+1. **Pick an AI.** Choose OpenAI, DeepSeek, or Claude. For OpenAI, use an API key or sign in with ChatGPT. For Claude, use an Anthropic key, a gateway URL and key, or your local Claude Code installation.
+2. **Describe the project** in one sentence, or skip this step.
 3. **Choose docs.** Execution plans are on by default. Product specs and design docs are optional.
-4. **Let the AI work** in three steps: analyze the project, fill in the docs, then turn your existing checks into rules. If a frontend project has no linter, it picks one and installs it.
+4. **Let the AI set up the project.** It analyzes the project, fills in the docs, then turns your existing checks into rules. If your frontend project has no linter, the AI chooses one and installs it.
 
 After that, just run `npx aipart` to open the dashboard.
 
-> Requires Node.js 22.13 or later. The UI is Chinese by default. Add `-en` (or `--lang en`, or set `AIPART_LANG=en`) for English.
+> Requires Node.js 22.13 or later. The interface defaults to Chinese. To switch to English, pass `-en` or `--lang en`, or set `AIPART_LANG=en`.
 
 ## Add a rule in one sentence
 
@@ -55,27 +55,27 @@ After that, just run `npx aipart` to open the dashboard.
 npx aipart ask "Never call event() in frontend code"
 ```
 
-1. The AI reads the related code (read-only) and proposes how strict each stage should be, with a reason for each:
+1. The AI reviews the relevant code in read-only mode, recommends a level for each stage, and explains each choice.
 
-   | Stage | Meaning |
+   | Stage | Where the check runs |
    | --- | --- |
-   | `code` | While writing, in the editor or linter |
+   | `code` | In the editor or linter as you write code |
    | `commit` | In the pre-commit hook |
    | `ci` | In your pipeline |
 
-   Each stage is `warn`, `error` (block), or off.
-2. You accept, adjust stage by stage, or walk away. Nothing has changed in your project yet.
-3. The AI implements it with your project's own tools, runs the check, confirms that good code passes and bad code is caught, and documents the rule under "Team rules" in `docs/DEVELOPMENT.md`.
+   Each stage can warn (`warn`), block (`error`), or stay off.
+2. Accept the recommendations, adjust them stage by stage, or cancel. At this point, the AI hasn't changed any project files.
+3. The AI implements the rule with your project's own tools and runs the checks. Once it verifies that compliant code passes and violations trigger the warning or error you chose, it documents the rule under "Team rules" in `docs/DEVELOPMENT.md`.
 
-Turn a rule or a single stage on or off later, and the AI updates the checks to match. Disabling a rule removes its checks and its doc entry. aipart keeps the rule, so you can turn it back on.
+You can later turn an entire rule or a single stage on or off. The AI updates the checks to match. Disabling an entire rule removes its checks and its entry in the docs. aipart keeps the rule so you can enable it again.
 
 ## Where things go
 
-The skeleton tells every AI, and every person, where each kind of information belongs. Whoever picks up the work next can't see your chat, only the repo.
+The next person to pick up the work can read the repo but can't see your chat history. The project skeleton gives people and AI tools a common place to look for each kind of information.
 
 | What | Where | When to write it |
 | --- | --- | --- |
-| Conventions everyone must follow from now on | `docs/DEVELOPMENT.md` | As soon as one comes up, with a path you can open |
+| Long-term team conventions and rules | `docs/DEVELOPMENT.md` | When the team adopts a convention, record it with the relevant file path |
 | What this round of work changed | `CHANGELOG.md` | One entry per requirement |
 | Goal, steps, decisions, what's left | `docs/exec-plans/` | Only for complex work that spans modules or sessions |
 | Raw AI conversations, secrets, real user data | Never stored | — |
@@ -95,19 +95,19 @@ your-project/
 └── .aipart                Rules, project archive, encrypted credentials (commit this)
 ```
 
-aipart creates missing files only. Existing files are never overwritten. The AI fills them in on top of what's there.
+aipart creates any missing files. For existing files, the AI adds to the content and preserves what's already there.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `aipart` | Open the dashboard, or start `init` in a new project |
-| `aipart init` | Set up the project, or re-align an existing one |
+| `aipart init` | Set up a project for the first time or bring an existing setup back in sync |
 | `aipart ask "<rule>"` | Add or change a rule |
 | `aipart enable <no> [code\|commit\|ci] [warn\|error]` | Turn a rule or one stage on. `<no>` is the rule number shown in the dashboard |
 | `aipart disable <no> [code\|commit\|ci]` | Turn a rule or one stage off |
-| `aipart sync` | Let the AI re-check the project and land pending rules |
-| `aipart check [--json]` | Read-only status, no AI calls, exits 1 on problems. Use it in CI |
+| `aipart sync` | Have the AI check the project and apply any pending rules |
+| `aipart check [--json]` | Check project status in read-only mode without calling the AI. Use it in CI to flag problems with exit code 1 |
 | `aipart ai use <tool> [--team]` | Switch your AI. `--team` also changes the project default |
 | `aipart recover` | Roll back an interrupted write |
 
@@ -115,17 +115,17 @@ Common flags: `--ai <openai|claude|deepseek>`, `--model <id>`, `--yes` (non-inte
 
 ## How it works
 
-- **Step by step.** Each task is split into steps, and each step runs in a fresh AI session with only what it needs: your description, the archive, the relevant rules. Finished steps are saved right away. If a run fails halfway, the next run skips what's done.
-- **The project archive.** The AI records your stack, its checks, and which files matter. aipart fingerprints those files. When any of them change, even uncommitted, the dashboard suggests a sync. No AI is called until you choose to.
-- **Every AI runs inside aipart.** API models get a small sandboxed tool set (list, read, search, write, run, ask, submit) limited to the project directory, with no access to `.git`, `.aipart`, `node_modules`, `.env*` or credential files. AI credentials are stripped from commands it runs. Local Claude Code runs headless in the background, and its steps stream into the same timeline.
-- **You stay in control.** By default every file write and command needs your approval. Switch to full access when you work in a Git repo and review changes with `git diff`.
+- **Step by step.** Each step of a task runs in a fresh AI session with just the context it needs from your description, the archive, and the relevant rules. aipart saves progress after each step. If a run fails partway through, the next run skips the completed steps.
+- **The project archive.** The AI records your project's stack, existing checks, and files to watch. aipart fingerprints the contents of those files. If any change, the dashboard suggests a sync, even before you commit. aipart calls the AI only when you choose to sync.
+- **Every AI runs inside aipart.** API models have a small set of tools to list, read, search, write, run commands, ask questions, and submit results. These tools are limited to the project directory and can't access `.git`, `.aipart`, `node_modules`, `.env*`, or credential files. aipart removes AI credentials from the environment before running a command. Local Claude Code runs headless in the background, and each step appears in the same timeline as it happens.
+- **You stay in control.** By default, the AI asks for approval before writing a file or running a command. In a Git repo, you can switch to full access and review changes with `git diff`.
 - **Project language.** The skeleton and AI prompts use the language of whoever ran `init` first, so a team's docs never end up half Chinese and half English.
 
 ## Data
 
 | Location | Contents | Commit it? |
 | --- | --- | --- |
-| `.aipart` in the project root | SQLite file: rules, landing records, project archive, encrypted credentials | Yes. Credentials are AES-256-GCM encrypted and the key never leaves your machine |
+| `.aipart` in the project root | SQLite file containing rules, records of how they were applied, the project archive, and encrypted credentials | Yes. aipart encrypts credentials with AES-256-GCM and keeps the key on your machine |
 | `~/.aipart/projects/<hash>/` | Your AI and model choice, task progress, write log | No. Override with `AIPART_HOME` |
 | `~/.aipart/credential-vault.key` | Local decryption key, mode 0600 | No |
 
