@@ -1,7 +1,28 @@
 {
   "name": "aipart",
   "version": "0.1.0",
-  "description": "团队 AI 规则与检查管理工具",
+  "description": "One rulebook for every AI on your team: shared project docs, rules and checks for Claude Code, Codex, DeepSeek and more.",
+  "keywords": [
+    "ai",
+    "agents",
+    "agents-md",
+    "claude-code",
+    "codex",
+    "deepseek",
+    "coding-rules",
+    "lint",
+    "developer-tools",
+    "cli"
+  ],
+  "homepage": "https://github.com/name-q/aipart#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/name-q/aipart.git"
+  },
+  "bugs": {
+    "url": "https://github.com/name-q/aipart/issues"
+  },
+  "author": "name-q",
   "type": "module",
   "bin": {
     "aipart": "bin/aipart.js"
@@ -32,5 +53,9 @@
     "jose": "6.2.18",
     "react": "18.3.1",
     "undici": "7.30.2"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
   }
 }
