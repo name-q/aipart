@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 
+// Ink 检测到 CI 时只在卸载时输出最后一帧。这里模拟的是交互终端，
+// 需要在加载 Ink 之前关掉它的 CI 判断。
+process.env.CI = '0';
+
 function fakeTerminal() {
   const stdout = new EventEmitter();
   stdout.columns = 90;
