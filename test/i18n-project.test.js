@@ -58,3 +58,21 @@ test('中文项目在英文界面下仍用中文任务说明，界面步骤名�
     setLocale('zh');
   }
 });
+
+test('停用的规则交给 AI 时不带原来的级别', async () => {
+  const { phasePrompt } = await import('../lib/task/task.js');
+  const rule = {
+    id: 'r1', title: '代码遵循 ESLint 规则', content: 'x', exceptions: '', decisions: '',
+    scope: '.', enabled: false, stages: { code: 'warn' }, status: 'pending', landed: null,
+  };
+  const prompt = phasePrompt({
+    phase: { key: 'land:r1', kind: 'land', rule }, index: 0, total: 1, rules: [rule],
+    receiptPath: '/tmp/r.json', lang: 'zh',
+  });
+  const target = JSON.parse(prompt.match(/目标规则：(\{.*\})/)[1]);
+  assert.equal(target.enabled, false);
+  assert.deepEqual(target.stages, {});
+  assert.match(prompt, /这条规则已停用/);
+  assert.equal(rule.stages.code, 'warn', '保存的级别不变，重新启用时恢复');
+});
+
