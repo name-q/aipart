@@ -101,9 +101,9 @@ test('全屏界面：菜单按键选择、时间线、步骤和中断', async (t
   await assert.rejects(level, { name: 'AbortPromptError' });
 });
 
-test('全屏界面：选项不加边框且每项一行，标志空闲时也显示', async (t) => {
+test('全屏界面：选项不加边框，名字放不下时折行完整显示，标志空闲时也显示', async (t) => {
   const term = fakeTerminal();
-  term.stdout.columns = 80;
+  term.stdout.columns = 60;
   const { createScreenShell } = await import('../lib/ui/screen.js');
   const shell = await createScreenShell({
     noSplash: true,
@@ -111,25 +111,28 @@ test('全屏界面：选项不加边框且每项一行，标志空闲时也显�
     io: { stdout: term.stdout, stdin: term.stdin },
   });
   t.after(() => shell.close());
-  const long = '撤掉 package.json 的 lint 脚本、整条删除 docs/DEVELOPMENT.md 里的规则说明，并保留 .eslintrc.js 给其他规则使用';
-  const picked = shell.choose('选择一个答案', [
-    { value: 'a', name: '按 enabled=false 停用', description: long },
-    { value: 'b', name: '按 stages 落实为 warn', description: long },
-    { value: 'c', name: '让 AI 自己决定' },
+  const long = '代码遵循 ESLint react-app 规则集，例外集中登记在 .eslintrc.js，不在业务代码里写 eslint-disable';
+  const picked = shell.choose('选择规则', [
+    { value: 'a', name: '●  ' + long, description: '范围 src' },
+    { value: 'b', name: '●  禁止使用 eval' },
+    { value: 'c', name: '返回' },
   ]);
   await wait();
-  const lines = term.text().split('\n');
+  const text = term.text();
+  const lines = text.slice(text.lastIndexOf('选择规则')).split('\n');
   assert.ok(!lines.some((line) => /[╭╮╰╯│]/.test(line)), '选项外不应有边框');
-  const option = lines.filter((line) => /按 (enabled|stages)/.test(line));
-  assert.equal(option.length, 2, '每个选项只占一行');
-  assert.ok(lines.some((line) => /❯ 按 enabled=false/.test(line)));
-  assert.ok(lines.some((line) => /[█▀▄]/.test(line)), '应显示标志');
+  assert.ok(!lines.some((line) => line.includes('…')), '选项名不应被截断');
+  // 折行后拼回来是完整的名字。
+  const joined = lines.join('').replace(/[\s❯]/g, '');
+  assert.ok(joined.includes(long.replace(/\s/g, '')), '折行后应能拼回完整的名字');
+  assert.ok(lines.some((line) => /❯ ●/.test(line)));
+  assert.match(lines.join('\n'), /范围 src/);
+  assert.ok(term.text().split('\n').some((line) => /[█▀▄]/.test(line)), '应显示标志');
   term.press('\x1b[B');
   await wait();
   term.press('\r');
   assert.equal(await picked, 'b');
 });
-
 
 test('全屏界面：内容超出一屏时，按一次 ↓ 光标就移到下一项', async (t) => {
   const term = fakeTerminal();
