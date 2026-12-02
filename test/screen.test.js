@@ -73,13 +73,19 @@ test('全屏界面：菜单按键选择、时间线、步骤和中断', async (t
   term.reset();
   shell.phase({ index: 1, total: 3, label: '补全文档' });
   shell.notify('  ◇ 读取 package.json');
+  shell.notify('  ◇ 读取 src/index.js');
+  await wait();
+  // 读文件只在固定的一行显示最新一条，不进时间线。
+  let screen = term.text();
+  assert.match(screen, /第 2\/3 步 · 补全文档/);
+  assert.match(screen, /·\s+读取 src\/index\.js\s+· 已操作 2 次/);
+  term.reset();
   shell.notify('  ◆ 写入 docs/DEVELOPMENT.md');
   shell.notify('  ✓ 改动 docs/DEVELOPMENT.md');
   await wait();
-  const screen = term.text();
-  assert.match(screen, /第 2\/3 步 · 补全文档/);
-  assert.match(screen, /·\s+读取 package\.json/);
+  screen = term.text();
   assert.match(screen, /\+\s+写入 docs\/DEVELOPMENT\.md/);
+  assert.doesNotMatch(screen, /读取 package\.json/);
 
   const answer = shell.input('你的回答', { optional: true });
   await wait();
@@ -94,3 +100,33 @@ test('全屏界面：菜单按键选择、时间线、步骤和中断', async (t
   term.press('\x1b');
   await assert.rejects(level, { name: 'AbortPromptError' });
 });
+
+test('全屏界面：选项不加边框且每项一行，标志空闲时也显示', async (t) => {
+  const term = fakeTerminal();
+  term.stdout.columns = 80;
+  const { createScreenShell } = await import('../lib/ui/screen.js');
+  const shell = await createScreenShell({
+    noSplash: true,
+    noAnimation: true,
+    io: { stdout: term.stdout, stdin: term.stdin },
+  });
+  t.after(() => shell.close());
+  const long = '撤掉 package.json 的 lint 脚本、整条删除 docs/DEVELOPMENT.md 里的规则说明，并保留 .eslintrc.js 给其他规则使用';
+  const picked = shell.choose('选择一个答案', [
+    { value: 'a', name: '按 enabled=false 停用', description: long },
+    { value: 'b', name: '按 stages 落实为 warn', description: long },
+    { value: 'c', name: '让 AI 自己决定' },
+  ]);
+  await wait();
+  const lines = term.text().split('\n');
+  assert.ok(!lines.some((line) => /[╭╮╰╯│]/.test(line)), '选项外不应有边框');
+  const option = lines.filter((line) => /按 (enabled|stages)/.test(line));
+  assert.equal(option.length, 2, '每个选项只占一行');
+  assert.ok(lines.some((line) => /❯ 按 enabled=false/.test(line)));
+  assert.ok(lines.some((line) => /[█▀▄]/.test(line)), '应显示标志');
+  term.press('\x1b[B');
+  await wait();
+  term.press('\r');
+  assert.equal(await picked, 'b');
+});
+
