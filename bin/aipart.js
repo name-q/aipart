@@ -11,6 +11,8 @@ import {
   heading,
   panel,
   progress,
+  notify,
+  suspend,
   stagesLabels,
   ruleDetails,
 } from '../lib/ui.js';
@@ -165,7 +167,7 @@ function receiptLines(receipt) {
 }
 function printEvent(event) {
   if (event.type === 'phase')
-    console.log(
+    notify(
       '\n' +
         (event.skipped ? '✓ ' : '▸ ') +
         '第 ' +
@@ -177,18 +179,18 @@ function printEvent(event) {
         (event.skipped ? '（上次已完成）' : ''),
     );
   if (event.type === 'tool')
-    console.log(
+    notify(
       '  ◇ ' +
         event.name +
         ' ' +
         String(event.path ?? event.query ?? '').slice(0, 120),
     );
-  if (event.type === 'write') console.log('  ◆ 写入 ' + event.path);
-  if (event.type === 'command') console.log('  ◆ 执行 ' + event.command);
+  if (event.type === 'write') notify('  ◆ 写入 ' + event.path);
+  if (event.type === 'command') notify('  ◆ 执行 ' + event.command);
   if (event.type === 'done' && event.lines.length)
-    for (const line of event.lines) console.log('  ✓ ' + line);
+    for (const line of event.lines) notify('  ✓ ' + line);
   if (event.type === 'retry')
-    console.log('  ↺ 回执需要修正：' + event.reason);
+    notify('  ↺ 回执需要修正：' + event.reason);
 }
 function diffSummary(action) {
   const lines = (text) => (text ? text.split('\n').length : 0);
@@ -257,7 +259,7 @@ async function main() {
         useApiKey(ai, key);
         credentials.changed(ai);
       } else {
-        signIn(root, ai);
+        await suspend(() => signIn(root, ai));
         credentials.localClaude();
       }
     } catch (error) {
@@ -305,7 +307,7 @@ async function main() {
   const chatgptLogin = async (newAccount = false) => {
     try {
       useChatGPT(
-        await signInWithChatGPT({
+        await suspend(() => signInWithChatGPT({
           newAccount,
           show: (url) => {
             panel('等待 ChatGPT 授权', [
@@ -313,7 +315,7 @@ async function main() {
               url,
             ]);
           },
-        }),
+        })),
       );
       credentials.changed('openai');
       credentials.verified('openai');
@@ -883,9 +885,9 @@ async function main() {
         : false,
     );
     apply(root, [saveRule(root, next, item)]);
-    console.log('已保存：' + item.title + '，状态为待落地。');
+    notify('已保存：' + item.title + '，状态为待落地。');
     if (values.yes || tty) return land(item.id);
-    console.log('运行 aipart sync 让 AI 落实，或在命令后加 --yes 立即落实。');
+    notify('运行 aipart sync 让 AI 落实，或在命令后加 --yes 立即落实。');
     return;
   }
   throw Error('未知命令：' + [cmd, ...args].join(' '));
