@@ -223,3 +223,26 @@ test('序号按创建顺序连续编号，删除后后面的往前补，不写�
   assert.equal(rules(root)[0].title, '甲');
   assert.ok(!/"no"/.test(read(root, '@data/rules/' + first.id)), '序号不保存');
 });
+
+test('写入后个人目录空了就删掉，有内容时保留', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-home-'));
+  const previous = process.env.AIPART_HOME;
+  process.env.AIPART_HOME = home;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AIPART_HOME;
+    else process.env.AIPART_HOME = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  const dir = target(root, '@local/x').replace(/[\\/]x$/, '');
+  // 只改项目里的文件：写完后个人目录里只剩空目录，应该被删掉。
+  apply(root, [change(root, 'note.txt', 'a')]);
+  assert.equal(fs.existsSync(dir), false);
+  // 写了个人文件：目录保留。
+  apply(root, [change(root, '@local/settings.json', '{}')]);
+  assert.ok(fs.existsSync(path.join(dir, 'settings.json')));
+  // 删掉最后一个个人文件：目录跟着删掉。
+  apply(root, [change(root, '@local/settings.json', null)]);
+  assert.equal(fs.existsSync(dir), false);
+});
