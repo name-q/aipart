@@ -169,7 +169,7 @@ test('中途失败后重新运行，从没完成的那一步继续', (t) => {
   const second = call('init', '--ai', 'claude', '--yes', '--full-access');
   assert.match(second, /分析项目（上次已完成）/);
   assert.deepEqual(calls(), ['docs', 'checks']);
-  assert.deepEqual(check().issues, []);
+  assert.deepEqual(JSON.parse(call('check', '--json')).issues, []);
 });
 
 test('AI 没有写回执时保留骨架并提示重试', (t) => {
