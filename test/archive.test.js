@@ -57,10 +57,21 @@ test('没有档案时给出对应状态，拒绝无效的路径和内容', () =>
     [],
     {},
     { summary: 'x', files: ['../secret'] },
-    { summary: 'x', files: ['.git/config'] },
-    { summary: 'x', files: ['node_modules/a'] },
   ])
     assert.throws(() => normalizeArchive(value));
+  // 依赖目录和 .git 里的路径直接跳过，不退回整份档案。
+  assert.deepEqual(
+    normalizeArchive({
+      summary: 'x',
+      files: ['package.json', 'node_modules/@mcd/eslint-plugin-rules/dist', '.git/config'],
+      checks: [{ tool: 'ESLint', files: ['eslint.config.js', 'node_modules/x/index.js'] }],
+    }),
+    {
+      files: ['package.json'],
+      summary: 'x',
+      checks: [{ tool: 'ESLint', stages: [], files: ['eslint.config.js'] }],
+    },
+  );
   assert.throws(
     () => normalizeArchive({ summary: 'x', files: ['ok'], checks: [{}] }),
     /工具名/,
