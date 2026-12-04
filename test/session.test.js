@@ -93,6 +93,10 @@ test('init 分三步单独运行，每一步只拿到上一步的结果', (t) =>
   assert.equal(state.rules[0].title, '初始规则');
   assert.equal(state.archive.summary, '测试项目');
   assert.deepEqual(state.issues, []);
+  // 每一步的回执读完就删，个人目录里不留 tasks。
+  const home = path.join(root, '.home', 'projects');
+  for (const dir of fs.readdirSync(home))
+    assert.equal(fs.existsSync(path.join(home, dir, 'tasks')), false);
   const agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
   assert.doesNotMatch(agents, /待补充|aipart:/);
 });
