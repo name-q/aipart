@@ -248,3 +248,49 @@ test('设计新规则时只发规则摘要，详情按序号查', async () => {
   const file = phasePrompt({ phase, index: 0, total: 1, rules, description: '新约定', receiptPath: '/tmp/r.json', rulesFile: '/tmp/rules.json', lang: 'zh' });
   assert.match(file, /\/tmp\/rules\.json/);
 });
+
+test('业务代码变了不提示；基础文件变了先复核，只有影响检查方案才提示抹平差异', async (t) => {
+  const { root, call, calls } = setup(t);
+  fs.writeFileSync(path.join(root, 'package.json'), '{"version":"1.0.0"}');
+  call('init', '--ai', 'claude', '--yes', '--full-access');
+  calls();
+  const state = () => JSON.parse(call('check', '--json')).archive.state;
+  assert.equal(state(), 'fresh');
+
+  // 改业务代码、写调试代码：不是基础文件，不会触发任何事。
+  fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'src/page.js'), 'console.log("debug")');
+  assert.equal(state(), 'fresh');
+
+  const { runTask } = await import('../lib/task/session.js');
+  const previous = { path: process.env.PATH, home: process.env.AIPART_HOME };
+  process.env.PATH = path.join(root, 'bin') + path.delimiter + previous.path;
+  process.env.AIPART_HOME = path.join(root, '.home');
+  t.after(() => {
+    process.env.PATH = previous.path;
+    if (previous.home === undefined) delete process.env.AIPART_HOME;
+    else process.env.AIPART_HOME = previous.home;
+  });
+  const review = () => runTask(root, { ai: 'claude', type: 'review', access: 'confirm' });
+
+  // 改了基础文件但不影响检查：复核后记成新基准，不提示。
+  fs.writeFileSync(path.join(root, 'package.json'), '{"version":"1.0.1"}');
+  assert.equal(state(), 'review');
+  assert.deepEqual(JSON.parse(call('check', '--json')).issues, []);
+  assert.equal((await review()).verdict, 'same');
+  assert.deepEqual(calls(), ['review']);
+  assert.equal(state(), 'fresh');
+
+  // 影响了检查：复核结论是 drift，出现抹平差异的提示；同一批改动不再复核。
+  fs.writeFileSync(path.join(root, 'package.json'), '{"scripts":{"lint":"x"}}');
+  assert.equal((await review()).verdict, 'drift');
+  const issues = JSON.parse(call('check', '--json')).issues;
+  assert.equal(state(), 'drift');
+  assert.ok(issues.some((item) => /package\.json/.test(item) && /抹平差异/.test(item)));
+
+  // 抹平差异：重新分析后档案按新内容保存，提示消失。
+  calls();
+  call('reconcile', '--yes', '--full-access');
+  assert.deepEqual(calls(), ['analyze']);
+  assert.equal(state(), 'fresh');
+});

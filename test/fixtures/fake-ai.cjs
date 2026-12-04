@@ -10,6 +10,7 @@ function field(prompt, label) {
 function kind(prompt) {
   const task = field(prompt, '任务：');
   if (task.startsWith('分析项目')) return 'analyze';
+  if (task.startsWith('复核基础文件的改动')) return 'review';
   if (task.startsWith('补全文档')) return 'docs';
   if (task.startsWith('整理检查和规则')) return 'checks';
   if (task.startsWith('设计新规则')) return 'plan';
@@ -31,12 +32,19 @@ function receiptFor(prompt, root) {
   if (step === 'analyze')
     return {
       archive: {
+        // 基础文件必须是存在的具体文件；测试项目没有依赖清单时用 aipart 建好的 CLAUDE.md 代替。
         files: fs.existsSync(path.join(root, 'package.json'))
           ? ['package.json']
-          : [],
+          : ['CLAUDE.md'],
         summary: '测试项目',
       },
     };
+  // 依赖清单里出现 "lint" 视为检查方案变了，其他改动不影响。
+  if (step === 'review') {
+    const file = path.join(root, 'package.json');
+    const drift = fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('lint');
+    return { verdict: drift ? 'drift' : 'same', reason: drift ? '新增了 lint 脚本' : '只改了版本号' };
+  }
   if (step === 'docs') {
     for (const name of ['AGENTS.md', 'docs/DEVELOPMENT.md']) {
       const file = path.join(root, name);

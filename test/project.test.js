@@ -18,8 +18,7 @@ function seedArchive(root) {
   apply(
     root,
     archiveEdits(root, {
-      commit: '',
-      files: [],
+      files: ['CLAUDE.md'],
       summary: '测试项目',
       checks: [],
     }),
