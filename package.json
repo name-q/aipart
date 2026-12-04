@@ -35,7 +35,7 @@
     "lib"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node scripts/test.js",
     "lint": "eslint .",
     "check": "npm run lint && npm test",
     "build:logo": "node scripts/build-logo.js"
