@@ -183,7 +183,7 @@ test('全屏界面：内容超出一屏时，按一次 ↓ 光标就移到下一
   assert.equal(await picked, 'b');
 });
 
-test('全屏界面：clear 清掉之前的记录，退出时完整记录仍然打印', async (t) => {
+test('全屏界面：clear 清掉之前的记录，退出时清空画面并回到原来的屏幕', async (t) => {
   const term = fakeTerminal();
   const { createScreenShell } = await import('../lib/ui/screen.js');
   const shell = await createScreenShell({
@@ -206,9 +206,10 @@ test('全屏界面：clear 清掉之前的记录，退出时完整记录仍然�
   term.reset();
   shell.close();
   closed = true;
-  const printed = term.text();
-  assert.match(printed, /落地失败：旧规则/);
-  assert.match(printed, /设计新规则/);
+  const raw = term.raw();
+  assert.match(raw, /\x1b\[\?1049l/);
+  const after = raw.slice(raw.lastIndexOf('\x1b[?1049l'));
+  assert.doesNotMatch(after, /落地失败：旧规则|设计新规则/);
 });
 
 test('全屏界面：英文选项在空格处折行，不把单词拆开', async (t) => {
