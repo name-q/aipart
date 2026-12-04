@@ -238,33 +238,54 @@ test('本机 Claude Code 在后台运行，完整权限时跳过权限确认', a
       'const args=process.argv.slice(2);',
       'if(args[0]==="--version")process.exit(0);',
       'fs.writeFileSync(' + JSON.stringify(path.join(cwd, 'args.json')) + ',JSON.stringify(args));',
-      'const prompt=args.at(-1);',
-      'const marker="完成后把回执写入：";',
-      'const at=prompt.lastIndexOf(marker);',
-      'const full=args.includes("--dangerously-skip-permissions");',
-      'const analyze=prompt.includes("任务：分析项目");',
-      'const plan=prompt.includes("任务：设计新规则");',
       'const say=e=>console.log(JSON.stringify(e));',
-      'say({type:"assistant",message:{content:[{type:"tool_use",name:"Edit",input:{file_path:"src/a.js"}}]}});',
-      'const out=analyze?{archive:{files:["CLAUDE.md"],summary:"本机项目"}}:plan?{match:{type:"new"},rules:[{title:"禁用 event",content:"禁止定义 event 方法",stages:{code:"error"}}]}:' +
+      'const full=args.includes("--dangerously-skip-permissions");',
+      // 逐项确认时任务说明从标准输入来，改文件前要通过权限协议问 aipart。
+      'const ask=args.includes("--permission-prompt-tool");',
+      'const out=(prompt)=>prompt.includes("任务：分析项目")?{archive:{files:["CLAUDE.md"],summary:"本机项目"}}:prompt.includes("任务：设计新规则")?{match:{type:"new"},rules:[{title:"禁用 event",content:"禁止定义 event 方法",stages:{code:"error"}}]}:' +
         JSON.stringify(receipt) +
         ';',
-      'if(at<0){console.log(JSON.stringify({type:"result",is_error:false,result:JSON.stringify(out),permission_denials:[]}));process.exit(0);}',
-      'if(full)fs.writeFileSync(prompt.slice(at+marker.length).trim(),JSON.stringify(out));',
-      'say({type:"result",is_error:false,result:"done",permission_denials:full?[]:[{tool_name:"Edit"}]});',
+      'function finish(prompt,allowed){',
+      '  const marker="完成后把回执写入：";',
+      '  const at=prompt.lastIndexOf(marker);',
+      '  say({type:"assistant",message:{content:[{type:"tool_use",id:"t1",name:"Edit",input:{file_path:"src/a.js"}}]}});',
+      '  if(at<0){say({type:"result",is_error:false,result:JSON.stringify(out(prompt)),permission_denials:[]});return;}',
+      '  if(allowed)fs.writeFileSync(prompt.slice(at+marker.length).trim(),JSON.stringify(out(prompt)));',
+      '  say({type:"result",is_error:false,result:"done",permission_denials:allowed?[]:[{tool_name:"Edit"}]});',
+      '}',
+      'if(!ask){finish(args.at(-1),full);process.exit(0);}',
+      'let buf="",prompt="";',
+      'process.stdin.on("data",d=>{buf+=d;let i;while((i=buf.indexOf("\\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line.trim())continue;const e=JSON.parse(line);',
+      '  if(e.type==="user"){prompt=e.message.content;say({type:"control_request",request_id:"p1",request:{subtype:"can_use_tool",tool_name:"Edit",input:{file_path:"src/a.js",old_string:"a",new_string:"b"}}});}',
+      '  if(e.type==="control_response"&&e.response.request_id==="p1")finish(prompt,e.response.response.behavior==="allow");',
+      '}});',
+      'process.stdin.on("end",()=>process.exit(0));',
     ].join('\n'),
     { mode: 0o755 },
   );
   apply(cwd, init(cwd, 'claude'));
+  // 逐项确认：Claude Code 要改文件时问 aipart，用户拒绝后这一步没完成。
+  const asked = [];
   await assert.rejects(
-    runTask(cwd, { ai: 'claude', type: 'rule', description: '禁用 event', access: 'confirm' }),
+    runTask(cwd, {
+      ai: 'claude',
+      type: 'rule',
+      description: '禁用 event',
+      access: 'confirm',
+      confirm: async (action) => {
+        asked.push(action);
+        return false;
+      },
+    }),
     /没有权限使用 Edit/,
   );
+  assert.deepEqual(asked.map((action) => [action.type, action.path]), [['write', 'src/a.js']]);
   let args = JSON.parse(fs.readFileSync(path.join(cwd, 'args.json'), 'utf8'));
   assert.ok(args.includes('-p'));
+  assert.ok(args.includes('--permission-prompt-tool'));
   assert.deepEqual(args.slice(args.indexOf('--permission-mode'), args.indexOf('--permission-mode') + 2), [
     '--permission-mode',
-    'acceptEdits',
+    'default',
   ]);
 
   const events = [];

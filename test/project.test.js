@@ -111,10 +111,10 @@ test('过期预览拒绝覆盖新修改，中断的写入可以恢复', (t) => {
   const edit = change(root, 'one.txt', 'A');
   fs.writeFileSync(path.join(root, 'one.txt'), 'B');
   assert.throws(() => apply(root, [edit]), /变化/);
-  fs.writeFileSync(
-    target(root, '@local/transaction.json'),
-    json([{ name: 'one.txt', before: '原文', after: 'B' }]),
-  );
+  // 模拟写到一半中断：恢复记录留在个人目录里。写完正常结束时个人目录可能已经被删掉，先建好。
+  const journal = target(root, '@local/transaction.json');
+  fs.mkdirSync(path.dirname(journal), { recursive: true });
+  fs.writeFileSync(journal, json([{ name: 'one.txt', before: '原文', after: 'B' }]));
   recover(root);
   assert.equal(read(root, 'one.txt'), '原文');
 });

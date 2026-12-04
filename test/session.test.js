@@ -169,7 +169,7 @@ test('中途失败后重新运行，从没完成的那一步继续', (t) => {
   const second = call('init', '--ai', 'claude', '--yes', '--full-access');
   assert.match(second, /分析项目（上次已完成）/);
   assert.deepEqual(calls(), ['docs', 'checks']);
-  assert.deepEqual(JSON.parse(call('check', '--json')).issues, []);
+  assert.deepEqual(check().issues, []);
 });
 
 test('AI 没有写回执时保留骨架并提示重试', (t) => {
@@ -254,11 +254,13 @@ test('设计新规则时只发规则摘要，详情按序号查', async () => {
 });
 
 test('业务代码变了不提示；基础文件变了先复核，只有影响检查方案才提示抹平差异', async (t) => {
-  const { root, call, calls } = setup(t);
+  const { root, raw, call, calls } = setup(t);
   fs.writeFileSync(path.join(root, 'package.json'), '{"version":"1.0.0"}');
   call('init', '--ai', 'claude', '--yes', '--full-access');
   calls();
-  const state = () => JSON.parse(call('check', '--json')).archive.state;
+  // 有待处理事项时 check --json 退出码是 1，这里只读结果，不看退出码。
+  const check = () => JSON.parse(raw('check', '--json').stdout);
+  const state = () => check().archive.state;
   assert.equal(state(), 'fresh');
 
   // 改业务代码、写调试代码：不是基础文件，不会触发任何事。
@@ -288,7 +290,7 @@ test('业务代码变了不提示；基础文件变了先复核，只有影响�
   // 影响了检查：复核结论是 drift，出现抹平差异的提示；同一批改动不再复核。
   fs.writeFileSync(path.join(root, 'package.json'), '{"scripts":{"lint":"x"}}');
   assert.equal((await review()).verdict, 'drift');
-  const issues = JSON.parse(call('check', '--json')).issues;
+  const issues = check().issues;
   assert.equal(state(), 'drift');
   assert.ok(issues.some((item) => /package\.json/.test(item) && /抹平差异/.test(item)));
 
