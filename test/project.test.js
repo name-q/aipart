@@ -40,7 +40,8 @@ test('初始化创建文档骨架，重复运行不改动已有内容', (t) => {
     assert.ok(fs.statSync(path.join(root, name)).isFile(), name);
   assert.equal(read(root, 'CLAUDE.md'), '@AGENTS.md\n');
   assert.match(read(root, 'AGENTS.md'), /^# <项目名>\n/);
-  assert.match(read(root, 'AGENTS.md'), /## 执行计划/);
+  assert.match(read(root, 'AGENTS.md'), /## 开发流程/);
+  assert.match(read(root, 'AGENTS.md'), /docs\/exec-plans\/active\//);
   assert.match(read(root, 'docs/DEVELOPMENT.md'), /## 团队规则/);
   assert.doesNotMatch(read(root, 'AGENTS.md'), /aipart:/);
   assert.equal(

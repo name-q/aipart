@@ -26,7 +26,8 @@ test('英文界面下创建的项目写英文骨架，占位标记也能认出�
   assert.equal(projectLanguage(root), 'en');
   const agents = read(root, 'AGENTS.md');
   assert.match(agents, /^# <Project name>\n/);
-  assert.match(agents, /## Execution plans/);
+  assert.match(agents, /## Development flow/);
+  assert.match(agents, /docs\/exec-plans\/active\//);
   assert.doesNotMatch(agents, /\p{Script=Han}/u);
   const guide = read(root, 'docs/DEVELOPMENT.md');
   assert.match(guide, /^# Development guide\n/);
