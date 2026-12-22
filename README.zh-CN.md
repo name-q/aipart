@@ -110,6 +110,11 @@ aipart 只创建缺少的文件。对于已有文件，AI 会保留原文，在�
 | `aipart check [--json]` | 以只读方式检查项目状态，无需调用 AI。发现问题时返回退出码 1，可用于 CI |
 | `aipart ai use <工具> [--team]` | 切换自己使用的 AI。加上 `--team` 也会更新项目推荐使用的 AI |
 | `aipart recover` | 恢复中断的写入 |
+| `aipart platform` | 连接企业 Platform，查看当前平台、账号、组织与目录关联。与连接 AI 分开管理，不在其他命令的启动路径上 |
+| `aipart platform import <文件>` | 导入从 Platform 下载的连接设置。设置不含凭据；夹带令牌、口令或密钥的文件整份拒绝。企业分发可用 `AIPART_PLATFORM_SETTINGS` 预置同一份设置 |
+| `aipart platform login` / `logout` | 通过浏览器授权或退出。断网退出只清除本机授权，可在网页「已授权设备」中撤销 |
+| `aipart platform link [目录] [项目]` / `unlink` | 把本地仓库的作用目录关联到可见的平台项目，需本人确认。不上传源码，不修改项目文件 |
+| `aipart platform verify` / `projects` / `doctor` | 在线核对身份与关联、列出可见项目、输出脱敏诊断 |
 
 常用参数：`--ai <openai|claude|deepseek>`、`--model <模型>`、`--yes`（非交互）、`--full-access`（本次不再逐项确认）、`--plain`（按行输出，不用全屏界面）、`-en` / `--lang en`。
 
@@ -128,6 +133,8 @@ aipart 只创建缺少的文件。对于已有文件，AI 会保留原文，在�
 | 项目根目录的 `.aipart` | SQLite 文件，保存规则、落地记录、项目档案和加密后的凭据 | 提交。凭据使用 AES-256-GCM 加密，密钥仅保存在本机 |
 | `~/.aipart/projects/<哈希>/` | 个人选用的 AI 和模型、任务进度、写入日志 | 不提交，可通过 `AIPART_HOME` 更改存储位置 |
 | `~/.aipart/credential-vault.key` | 本机解密密钥，权限 0600 | 不提交 |
+| `~/.aipart/platform/` | Platform 连接设置、会话摘要、目录关联（均不含凭据） | 不提交 |
+| 系统安全存储（钥匙串等） | Platform 终端会话的访问令牌与续期材料。不可用时只保存在当前进程，不写明文文件 | 不提交 |
 
 ## 参与开发
 
