@@ -1,0 +1,78 @@
+{
+  "schema": "aipart.vendor/v1",
+  "source": "aipart-platform/tools",
+  "scaffold": {
+    "name": "@aipart/scaffold",
+    "version": "1.0.0"
+  },
+  "fileSizeCheck": {
+    "name": "@aipart/file-size-check",
+    "version": "1.0.0"
+  },
+  "files": [
+    {
+      "path": "scaffold/archive.mjs",
+      "sha256": "9bc01c8316e403d4fc59cb57985d9a7e4dab5b11e5e0078134430f3bf32f420f"
+    },
+    {
+      "path": "scaffold/digest.mjs",
+      "sha256": "815e612da4b1dc039ad57917f0911678ee0183493f20f078d770fbe47f245ead"
+    },
+    {
+      "path": "scaffold/errors.mjs",
+      "sha256": "70a9f3c1c0ef1e93c226fb29ba15c9bed87dabd1f0af347033fb5c00d5794f9f"
+    },
+    {
+      "path": "scaffold/generate.mjs",
+      "sha256": "526b063f51c84ed860ae1a9bedf0e34ccbd71843b2609c021de61807adb4ec28"
+    },
+    {
+      "path": "scaffold/index.mjs",
+      "sha256": "6fbce9faf803ab22cd98e258b6fa85c7d7ee49f144be4d73c03524581de007af"
+    },
+    {
+      "path": "scaffold/inputs.mjs",
+      "sha256": "1378454f114adc0397677d22aff35b2f8a915465b96b0674864a6923c31f1232"
+    },
+    {
+      "path": "scaffold/manifest.mjs",
+      "sha256": "df0b2e8f9d537f7ac7dfc41f55bddbc34c92cb1aa4741d75ea53e61def7f8f10"
+    },
+    {
+      "path": "scaffold/plan.mjs",
+      "sha256": "39619f97aaa7d8bd7c87880f06a3cf85894bd31630bc2b1d66645693aeedb5a3"
+    },
+    {
+      "path": "scaffold/policy.mjs",
+      "sha256": "27dabd70dda40d500995627086f1826ce648480315f39aaef0a2e81d665dbd27"
+    },
+    {
+      "path": "scaffold/redact.mjs",
+      "sha256": "f506de1e2485c305b60b928654b679a059b1713c432e63e04b3fb7ad7cb6b8a2"
+    },
+    {
+      "path": "scaffold/replace.mjs",
+      "sha256": "5ce2e4af2cfa2b0a5c5d71f2a402b60409d03729eaf68921485db96efeaf6ff3"
+    },
+    {
+      "path": "scaffold/report.mjs",
+      "sha256": "179343f1c0e6d9e61284de2ef465aba19f101794530cf16678483b5111067242"
+    },
+    {
+      "path": "scaffold/steps.mjs",
+      "sha256": "0a52a1eef1e59865d3c040ea741fe7dd0a8834499e94e3c0a76b9bc78492434f"
+    },
+    {
+      "path": "scaffold/tar.mjs",
+      "sha256": "d8179c3cb604614804116e0e6829b43c3e7b422105cac3c4dc81060bc705ff18"
+    },
+    {
+      "path": "scaffold/types.mjs",
+      "sha256": "f22b0d67e2638c181ddfa9fc2888afb362ee0052c701483dacd9fadab45cb7e8"
+    },
+    {
+      "path": "file-size-check.mjs",
+      "sha256": "177f361881916a7a8f978872b0f7598d9d9bf1567975f3ca7b8f289f97dc55f1"
+    }
+  ]
+}
