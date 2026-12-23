@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  { ignores: ['node_modules/', 'lib/assets/logo-pixels.js'] },
+  { ignores: ['node_modules/', 'lib/assets/logo-pixels.js', 'lib/vendor/'] },
   js.configs.recommended,
   {
     files: ['**/*.js'],
