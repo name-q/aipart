@@ -111,6 +111,7 @@ aipart 只创建缺少的文件。对于已有文件，AI 会保留原文，在�
 | `aipart ai use <工具> [--team]` | 切换自己使用的 AI。加上 `--team` 也会更新项目推荐使用的 AI |
 | `aipart recover` | 恢复中断的写入 |
 | `aipart repair` | 查看 Platform 巡检，使用自己的模型在当前工作区修复，可选只读复查 |
+| `aipart bridge [--port 47821]` | 启动本机网页桥接。同一端口再次启动会先停止旧桥接，再由新终端的工作区接管。若是其他程序占用则报错，不自动换端口 |
 | `aipart platform` | 连接企业 Platform，查看当前平台、账号、组织与目录关联。与连接 AI 分开管理 |
 | `aipart platform import <文件>` | 导入从 Platform 下载的连接设置。设置不含凭据；夹带令牌、口令或密钥的文件整份拒绝。企业分发可用 `AIPART_PLATFORM_SETTINGS` 预置同一份设置 |
 | `aipart platform login` / `logout` | 通过浏览器授权或退出。断网退出只清除本机授权，可在网页「已授权设备」中撤销 |

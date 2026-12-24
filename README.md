@@ -111,6 +111,7 @@ aipart creates any missing files. For existing files, the AI adds to the content
 | `aipart ai use <tool> [--team]` | Switch your AI. `--team` also changes the project default |
 | `aipart recover` | Roll back an interrupted write |
 | `aipart repair` | View Platform audits, repair in the current workspace with your own model, and optionally run a read-only review |
+| `aipart bridge [--port 47821]` | Start the local web bridge. Restarting on the same port stops the old bridge and switches to the new terminal's workspace. If another application owns the port, startup fails instead of switching ports |
 | `aipart platform` | Connect to enterprise Platform and see the current platform, account, organization and directory links. Managed separately from AI connections |
 | `aipart platform import <file>` | Import connection settings downloaded from Platform. They contain no credentials; files carrying tokens, passwords or keys are rejected entirely. Enterprises can preset the same file with `AIPART_PLATFORM_SETTINGS` |
 | `aipart platform login` / `logout` | Authorize in the browser or sign out. Signing out offline only clears local authorization; revoke the device under Authorized devices on the web |
