@@ -10,10 +10,11 @@ import { currentShell, useShell } from '../lib/ui/index.js';
 const runs = '/api/v1/audit/repair/runs';
 const run = {
   id: 'run-123', repo_id: 'repo-1', repo_name: 'orders', branch: 'main',
-  created_at: '2026-12-25T02:00:00Z', finding_count: 2, summary: 'summary',
+  created_at: '2026-12-25T02:00:00Z', finding_count: 14, summary: 'summary',
   findings: [
     { id: 'issue', path: 'app.js', line: 3, evidence: '\x1b[31mdebug\x1b[0m' },
     { path: 'other.js', line: null, suggestion: 'suggestion' },
+    ...Array.from({ length: 12 }, (_, i) => ({ path: `file-${i}.js` })),
   ],
 };
 
@@ -32,10 +33,19 @@ async function scenario(t, actions, { gone, offline, cancelled } = {}) {
   });
   saveBridgeBinding({ platform_url: 'https://example.test', api_token: 'device' });
   const panels = [], tasks = [], posts = [];
+  let selected = [];
   let lists = 0;
   useShell({
     panel: (title, lines) => panels.push(title, ...lines),
     progress: (_, task) => task(),
+    pick(_, choices, options) {
+      assert.equal(options.required, false);
+      assert.equal(choices.length, 14);
+      assert.deepEqual(choices.filter((item) => item.checked).map((item) => item.value), selected);
+      for (const item of choices) panels.push(item.name, item.description);
+      selected = actions.shift();
+      return selected;
+    },
     choose(message, choices) {
       const next = actions.shift();
       assert.ok(choices.some((c) => c.value === next), `${message}: ${next}`);
@@ -63,7 +73,8 @@ async function scenario(t, actions, { gone, offline, cancelled } = {}) {
   await openRepairs({
     root: home, sync, standalone: true,
     execute(type, detail) {
-      assert.deepEqual(detail, run);
+      assert.deepEqual(detail.findings, selected.map((index) => run.findings[index]));
+      assert.equal(detail.finding_count, selected.length);
       tasks.push(type);
       return !cancelled;
     },
@@ -72,8 +83,8 @@ async function scenario(t, actions, { gone, offline, cancelled } = {}) {
   return { panels: panels.join('\n'), tasks, posts, lists };
 }
 
-test('查看和翻页不执行任务，不发送完成通知', async (t) => {
-  const { tasks, posts, panels } = await scenario(t, [run.id, 'next', 'previous', 'back', '']);
+test('重新选择保留勾选，空选返回不执行任务', async (t) => {
+  const { tasks, posts, panels } = await scenario(t, [run.id, ['0', '13'], 'edit', [], '']);
   assert.deepEqual(tasks, []);
   assert.deepEqual(posts, []);
   assert.match(panels, /app.js:3/);
@@ -90,24 +101,24 @@ test('详情不可见时刷新，空列表保留到退出', async (t) => {
 });
 
 test('拒绝工作区不匹配时不执行修复', async (t) => {
-  const { tasks, posts } = await scenario(t, [run.id, 'fix', false]);
+  const { tasks, posts } = await scenario(t, [run.id, ['0'], 'fix', false]);
   assert.deepEqual(tasks, []);
   assert.deepEqual(posts, []);
 });
 
 test('修复取消时不发送完成通知', async (t) => {
-  const { posts } = await scenario(t, [run.id, 'fix', true], { cancelled: true });
+  const { posts } = await scenario(t, [run.id, ['0'], 'fix', true], { cancelled: true });
   assert.deepEqual(posts, []);
 });
 
 test('复查后退出不发送完成通知', async (t) => {
-  const { tasks, posts } = await scenario(t, [run.id, 'fix', true, 'review', 'exit']);
+  const { tasks, posts } = await scenario(t, [run.id, ['0', '13'], 'fix', true, 'review', 'exit']);
   assert.deepEqual(tasks, ['repair', 'repair-review']);
   assert.deepEqual(posts, []);
 });
 
 for (const review of [false, true]) test(`${review ? '复查后' : '直接'}完成只发送巡检 ID`, async (t) => {
-  const actions = [run.id, 'fix', true, ...(review ? ['review'] : []), 'complete', 'quit'];
+  const actions = [run.id, ['0', '13'], 'fix', true, ...(review ? ['review'] : []), 'complete', 'quit'];
   const { posts, panels } = await scenario(t, actions, { offline: !review });
   assert.deepEqual(posts, [{ route: `${runs}/${run.id}/complete`, body: undefined }]);
   assert.match(panels, review ? /已完成，已同步/ : /已完成，待同步/);
