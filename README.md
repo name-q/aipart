@@ -110,13 +110,20 @@ aipart creates any missing files. For existing files, the AI adds to the content
 | `aipart check [--json]` | Check project status in read-only mode without calling the AI. Use it in CI to flag problems with exit code 1 |
 | `aipart ai use <tool> [--team]` | Switch your AI. `--team` also changes the project default |
 | `aipart recover` | Roll back an interrupted write |
-| `aipart platform` | Connect to enterprise Platform and see the current platform, account, organization and directory links. Managed separately from AI connections and never on other commands' startup path |
+| `aipart repair` | View Platform audits, repair in the current workspace with your own model, and optionally run a read-only review |
+| `aipart platform` | Connect to enterprise Platform and see the current platform, account, organization and directory links. Managed separately from AI connections |
 | `aipart platform import <file>` | Import connection settings downloaded from Platform. They contain no credentials; files carrying tokens, passwords or keys are rejected entirely. Enterprises can preset the same file with `AIPART_PLATFORM_SETTINGS` |
 | `aipart platform login` / `logout` | Authorize in the browser or sign out. Signing out offline only clears local authorization; revoke the device under Authorized devices on the web |
 | `aipart platform link [dir] [project]` / `unlink` | Link a working directory in the local repo to a visible Platform project after you confirm. No source is uploaded and no project files change |
 | `aipart platform verify` / `projects` / `doctor` | Verify identity and links online, list visible projects, print redacted diagnostics |
 
 Common flags: `--ai <openai|claude|deepseek>`, `--model <id>`, `--yes` (non-interactive), `--full-access` (no per-step prompts for this run), `--plain` (line output instead of full screen), `-en` / `--lang en`.
+
+## Audit repair
+
+Authorize the terminal with `aipart login` or `aipart platform login`, then run `aipart repair` in the target repository or choose **Audit repair** on the dashboard. It uses the most recent terminal authorization. No open browser or bridge is required. Aipart checks the repository, branch and files against the current source. Repair and review do not run shell commands, commit or push.
+
+Only **Complete** asks Platform to archive the entire audit. Aipart sends only the audit run ID to Platform, never the source, patch or review report. Offline completions are queued and hidden from the list. The dashboard, repair command and bridge retry on startup and reconnection. Signing in also retries pending notifications. The instance, user and organization must all match.
 
 ## How it works
 
@@ -133,8 +140,9 @@ Common flags: `--ai <openai|claude|deepseek>`, `--model <id>`, `--yes` (non-inte
 | `.aipart` in the project root | SQLite file containing rules, records of how they were applied, the project archive, and encrypted credentials | Yes. aipart encrypts credentials with AES-256-GCM and keeps the key on your machine |
 | `~/.aipart/projects/<hash>/` | Your AI and model choice, task progress, write log | No. Override with `AIPART_HOME` |
 | `~/.aipart/credential-vault.key` | Local decryption key, mode 0600 | No |
-| `~/.aipart/platform/` | Platform connection settings, session summary, directory links (no credentials) | No |
-| System secure store (Keychain etc.) | Access token and refresh material for the Platform terminal session. When unavailable they stay in the current process only, never in a plain file | No |
+| `~/.aipart/platform/` | Platform connection settings, session summary and directory links. Pending notifications contain only the instance URL and user, organization and audit run IDs | No |
+| `~/.aipart/platform/bridge.json` | Bridge address and terminal token from `aipart login` or web pairing | No |
+| System secure store (Keychain etc.) | Access token and refresh material from `aipart platform login`. When unavailable they stay in the current process only, never in a plain file | No |
 
 ## Development
 
