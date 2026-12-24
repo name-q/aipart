@@ -109,6 +109,29 @@ test('全屏界面：菜单按键选择、时间线、步骤和中断', async (t
   await assert.rejects(level, { name: 'AbortPromptError' });
 });
 
+test('全屏界面：长预览上下翻页，回车默认取消', async (t) => {
+  const term = fakeTerminal();
+  term.stdout.columns = 60;
+  const { createScreenShell } = await import('../lib/ui/screen.js');
+  const shell = await createScreenShell({ noSplash: true, noAnimation: true, io: term });
+  t.after(() => shell.close());
+  await wait();
+  shell.panel('发布预览', Array.from({ length: 24 }, (_, i) => `内容 ${i + 1}`));
+  const answer = shell.confirm('发布？', { paged: true });
+  await wait();
+  assert.match(term.text(), /发布预览[\s\S]*1\/2/);
+  term.reset();
+  term.press('\x1b[B');
+  await wait();
+  assert.match(term.text(), /内容 24[\s\S]*2\/2/);
+  term.reset();
+  term.press('\x1b[A');
+  await wait();
+  assert.match(term.text(), /发布预览/);
+  term.press('\r');
+  assert.equal(await answer, false);
+});
+
 test('全屏界面：选项不加边框，名字放不下时折行完整显示，标志空闲时也显示', async (t) => {
   const term = fakeTerminal();
   term.stdout.columns = 60;
@@ -295,4 +318,3 @@ test('全屏界面：不用灰色，内联脚本命令显示成一句说明', as
   assert.match(text, /执行 cd src && 运行 node 脚本/);
   assert.doesNotMatch(text, /<<'PY'/);
 });
-
