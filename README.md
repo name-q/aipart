@@ -120,6 +120,12 @@ aipart creates any missing files. For existing files, the AI adds to the content
 
 Common flags: `--ai <openai|claude|deepseek>`, `--model <id>`, `--yes` (non-interactive), `--full-access` (no per-step prompts for this run), `--plain` (line output instead of full screen), `-en` / `--lang en`.
 
+## Publish rules and experiences
+
+Choose **View rules**, select a rule, then choose **Upload to Platform** and **Rule** or **Experience**. Check the most recently authorized terminal account, Platform URL and text preview. Confirmation publishes directly to the marketplace, **visible to everyone on that Platform**, not to an internal review queue.
+
+Rules include the title, text, exceptions and decisions. Experiences also include any implementation summary and verification method. The dashboard does not attach conversations, workspace files or diffs. Check the text for sensitive information. Repeated uploads by the same account and organization update each category separately.
+
 ## Audit repair
 
 Authorize the terminal with `aipart login` or `aipart platform login`, then run `aipart repair` in the target repository or choose **Audit repair** on the dashboard. It uses the most recent terminal authorization. No open browser or bridge is required. Select findings with Space, press Enter and choose **Repair**. Aipart checks the repository, branch, files and model connection before sending the selection as one task. Reconnect when prompted.
