@@ -53,26 +53,48 @@ function model(t, calls) {
 
 const read = ['read_file', { path: 'app.js' }];
 const write = ['write_file', { path: 'app.js', content: 'after' }];
-const submit = ['submit', { receipt: { summary: 'done', files: ['not-written.js'] } }];
+const submit = ['submit', { receipt: { summary: 'done', unfinished: [], files: ['not-written.js'] } }];
 const task = { ai: 'deepseek', model: 'test', description: run, type: 'repair' };
 
-test('修复只写已读文件，复查禁写，两者均拒绝命令且回执只列出实际写入', async (t) => {
+test('修复只写已读文件，检查可修复其他文件，两者均禁用命令', async (t) => {
   const root = workspace(t);
   const command = ['run_command', { command: 'touch forbidden' }];
-  const requests = model(t, [command, write, read, write, submit, read, command, write, submit]);
+  const other = 'other.js';
+  fs.writeFileSync(path.join(root, other), 'before');
+  const requests = model(t, [command, write, read, write, submit, command, submit,
+    ['search', { query: 'before' }], ['read_file', { path: other }],
+    ['write_file', { path: other, content: 'after' }], submit]);
   const approvals = [];
   const result = await runRepair(root, { ...task, confirm: (action) => approvals.push(action) });
   assert.deepEqual(approvals.map((a) => a.path), ['app.js']);
   assert.deepEqual(result.receipt.files, ['app.js']);
+  assert.deepEqual(result.receipt.unfinished, []);
   assert.equal(fs.readFileSync(path.join(root, 'app.js'), 'utf8'), 'after');
   fs.writeFileSync(path.join(root, 'app.js'), 'user edits');
-  const review = await runRepair(root, { ...task, type: 'repair-review', access: 'full' });
-  assert.deepEqual(review.receipt.files, []);
+  const checked = await runRepair(root, { ...task, type: 'repair-check', confirm: (action) => approvals.push(action) });
+  assert.deepEqual(checked.receipt.files, [other]);
+  assert.deepEqual(approvals.map((a) => a.path), ['app.js', other]);
+  assert.equal(fs.readFileSync(path.join(root, other), 'utf8'), 'after');
   assert.equal(fs.readFileSync(path.join(root, 'app.js'), 'utf8'), 'user edits');
   assert.equal(fs.existsSync(path.join(root, 'forbidden')), false);
   assert.ok(requests.every((r) => !r.tools.some((tool) => tool.function.name === 'run_command')));
-  assert.ok(!requests.at(-1).tools.some((tool) => tool.function.name === 'write_file'));
+  assert.ok(requests.at(-1).tools.some((tool) => tool.function.name === 'write_file'));
   assert.ok(!JSON.stringify(requests).includes(run.repo_url));
+});
+
+test('拒绝写入后即使模型声称成功也保留未完成项', async (t) => {
+  const root = workspace(t);
+  model(t, [read, write, submit]);
+  const result = await runRepair(root, { ...task, confirm: () => false });
+  assert.match(result.receipt.unfinished[0], /app.js/);
+});
+
+test('允许后续写入也不能把未读文件的修改算作成功', async (t) => {
+  const root = workspace(t);
+  model(t, [read, write, ['write_file', { path: 'other.js', content: 'after' }], submit]);
+  const result = await runRepair(root, { ...task, confirm: () => 'always' });
+  assert.match(result.receipt.unfinished[0], /other.js/);
+  assert.equal(fs.existsSync(path.join(root, 'other.js')), false);
 });
 
 test('确认期间发生的外部修改不被覆盖', async (t) => {
@@ -84,6 +106,7 @@ test('确认期间发生的外部修改不被覆盖', async (t) => {
     return true;
   } });
   assert.deepEqual(result.receipt.files, []);
+  assert.match(result.receipt.unfinished[0], /app.js/);
   assert.equal(fs.readFileSync(file, 'utf8'), 'user edits');
 });
 

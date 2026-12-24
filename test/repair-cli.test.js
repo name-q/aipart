@@ -18,7 +18,7 @@ const run = {
   ],
 };
 
-async function scenario(t, actions, { gone, offline, cancelled } = {}) {
+async function scenario(t, actions, { gone, offline, cancelled, unfinished = [] } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'repair-cli-'));
   const prev = process.env.AIPART_HOME;
   const shell = currentShell();
@@ -47,12 +47,19 @@ async function scenario(t, actions, { gone, offline, cancelled } = {}) {
       return selected;
     },
     choose(message, choices) {
+      if (choices.some((c) => c.value === 'fix')) {
+        assert.equal(choices[0].name, '修复');
+        if (selected.length < run.findings.length) assert.match(message, /归档整次巡检/);
+      }
       const next = actions.shift();
       assert.ok(choices.some((c) => c.value === next), `${message}: ${next}`);
       return next;
     },
     confirm(message) {
-      assert.match(message, /仓库或分支/);
+      if (tasks.length) {
+        assert.match(message, /整个工作区并修复同类问题/);
+        assert.equal(posts.length, 1);
+      } else assert.match(message, /仓库或分支/);
       return actions.shift();
     },
   });
@@ -76,7 +83,7 @@ async function scenario(t, actions, { gone, offline, cancelled } = {}) {
       assert.deepEqual(detail.findings, selected.map((index) => run.findings[index]));
       assert.equal(detail.finding_count, selected.length);
       tasks.push(type);
-      return !cancelled;
+      return cancelled ? null : { receipt: { unfinished } };
     },
   });
   assert.deepEqual(actions, []);
@@ -111,15 +118,16 @@ test('修复取消时不发送完成通知', async (t) => {
   assert.deepEqual(posts, []);
 });
 
-test('复查后退出不发送完成通知', async (t) => {
-  const { tasks, posts } = await scenario(t, [run.id, ['0', '13'], 'fix', true, 'review', 'exit']);
-  assert.deepEqual(tasks, ['repair', 'repair-review']);
+test('仍有遗留问题时不发送完成通知', async (t) => {
+  const { tasks, posts } = await scenario(t, [run.id, ['0', '13'], 'fix', true, 'quit'], { unfinished: ['app.js'] });
+  assert.deepEqual(tasks, ['repair']);
   assert.deepEqual(posts, []);
 });
 
-for (const review of [false, true]) test(`${review ? '复查后' : '直接'}完成只发送巡检 ID`, async (t) => {
-  const actions = [run.id, ['0', '13'], 'fix', true, ...(review ? ['review'] : []), 'complete', 'quit'];
-  const { posts, panels } = await scenario(t, actions, { offline: !review });
+for (const check of [false, true]) test(`批量修复后自动同步，再${check ? '执行' : '跳过'}全局检查`, async (t) => {
+  const actions = [run.id, ['0', '13'], 'fix', true, check, ...(check ? ['quit'] : [])];
+  const { tasks, posts, panels } = await scenario(t, actions, { offline: check });
+  assert.deepEqual(tasks, check ? ['repair', 'repair-check'] : ['repair']);
   assert.deepEqual(posts, [{ route: `${runs}/${run.id}/complete`, body: undefined }]);
-  assert.match(panels, review ? /已完成，已同步/ : /已完成，待同步/);
+  assert.match(panels, check ? /已完成，待同步/ : /已完成，已同步/);
 });
