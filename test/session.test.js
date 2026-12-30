@@ -195,12 +195,13 @@ test('新规则和已有规则重复时不新建，同一件事时修改原规�
   assert.ok(!fs.readdirSync(root).some((name) => name.endsWith('-rules.json')));
 });
 
-test('平台规则通过新增流程设计和落地，失败不写记录，成功后按来源去重', async (t) => {
+test('平台规则确认后登记来源，中断保留待落地记录，重试沿用同一 ID', async (t) => {
   const { root, call, calls } = setup(t, { failOn: 'land' });
   call('init', '--ai', 'claude', '--yes', '--full-access');
   calls();
   const { main } = await import('../lib/cli/main.js');
   const { rules } = await import('../lib/project/rules.js');
+  const { packageFor } = await import('../lib/project/packages.js');
   const previous = { PATH: process.env.PATH, AIPART_HOME: process.env.AIPART_HOME };
   process.env.PATH = path.join(root, 'bin') + path.delimiter + previous.PATH;
   process.env.AIPART_HOME = path.join(root, '.home');
@@ -218,7 +219,11 @@ test('平台规则通过新增流程设计和落地，失败不写记录，成�
   const send = () => main(['apply', pack.id, '--target', root, '--url', 'https://example.test', '--yes', '--full-access', '--json']);
   await assert.rejects(send(), /模拟中断/);
   assert.deepEqual(calls(), ['plan', 'land']);
-  assert.equal(rules(root).length, 1);
+  assert.equal(rules(root).length, 2);
+  assert.equal(rules(root)[1].id, 'from-platform');
+  assert.equal(rules(root)[1].status, 'pending');
+  assert.deepEqual(rules(root)[1].sourceIds, [pack.id]);
+  assert.equal(packageFor(root, 'https://example.test', pack.id).status, 'pending');
   fs.writeFileSync(path.join(root, 'recovered'), '');
   await send();
   assert.deepEqual(calls(), ['land']);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { createTraceRecorder, readRuleTrace, buildLineDiff, redactText } from '../lib/task/trace.js';
 import {
   applyPulledPack,
@@ -16,6 +17,7 @@ import { listenBridge } from '../lib/platform/bridge.js';
 import { apply } from '../lib/project/files.js';
 import { init } from '../lib/project/project.js';
 import { normalizeRule, rules, saveRule } from '../lib/project/rules.js';
+import { packageFor } from '../lib/project/packages.js';
 
 function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-hub-test-'));
@@ -83,6 +85,7 @@ test('scaffold checks validate json fields, residual markers, and init .aipart',
     assert.equal(pass.ok, true);
 
     const execRes = executeScaffoldSteps({
+      id: 'demo-scaffold',
       steps: [
         { no: 1, type: 'ask' },
         { no: 2, type: 'pull_gitlab' },
@@ -92,6 +95,7 @@ test('scaffold checks validate json fields, residual markers, and init .aipart',
     }, { targetDir: root, skipClone: true, answers: { project_name: 'demo-app' } });
     assert.equal(execRes.ok, true);
     assert.ok(fs.existsSync(path.join(root, '.aipart')));
+    assert.equal(packageFor(root, '', 'demo-scaffold').status, 'landed');
   });
 });
 
@@ -205,5 +209,41 @@ test('applyPulledPack materializes scaffold sample files and .aipart in local mo
     assert.equal(unpacked.safeId, 'EXP-TEST');
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
     assert.equal(pkg.name, 'my-cra-demo');
+    assert.equal(packageFor(root, '', 'TPL-CRA').version, 'cra-5.1-demo');
+    assert.equal(packageFor(root, '', 'TPL-CRA').kind, 'scaffold');
+  });
+});
+
+test('脚手架先克隆后解包，并把平台 ID 和选定 Tag 写入项目数据库', () => {
+  withTempDir((root) => {
+    const repo = path.join(root, 'template');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'package.json'), '{"name":"template"}\n');
+    const git = (...args) => {
+      const res = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+      assert.equal(res.status, 0, res.stderr);
+    };
+    git('init');
+    git('add', 'package.json');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'fixture');
+    git('tag', 'seed-v2');
+    const target = path.join(root, 'app');
+    const pack = { id: 'template-pack', kind: 'scaffold', name: 'Template', gitlab_tags: [{ name: 'seed-v2' }], steps: [
+      { no: 1, type: 'pull_gitlab', repo },
+      { no: 2, type: 'run_command', commands: [] },
+      { no: 3, type: 'check', checks: [{ kind: 'file_exists', path: '.aipart' }] },
+    ] };
+    assert.equal(applyPulledPack(root, pack, { targetDir: target, instance: 'https://example.test' }).ok, true);
+    const entry = packageFor(target, 'https://example.test', pack.id);
+    assert.equal(entry.version, 'seed-v2');
+    assert.equal(entry.status, 'landed');
+    assert.equal(fs.existsSync(path.join(target, '.aipart-packs', pack.id, 'manifest.json')), true);
+    assert.equal(fs.existsSync(path.join(target, '.git')), false);
+    assert.throws(() => executeScaffoldSteps({ ...pack, steps: [{ type: 'check', checks: ['missing.txt'] }] },
+      { targetDir: target, instance: 'https://example.test', tag: 'seed-v3' }), /脚手架检查未通过/);
+    const failed = packageFor(target, 'https://example.test', pack.id);
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.version, 'seed-v2');
+    assert.equal(failed.requestedVersion, 'seed-v3');
   });
 });

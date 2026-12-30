@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const fake = fileURLToPath(new URL('./fake-ai.cjs', import.meta.url));
 
-export function fakeClaude(root, { write = true, failOn, capture, failed } = {}) {
+export function fakeClaude(root, { write = true, failOn, capture, failed, unfinished } = {}) {
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(
@@ -36,6 +36,7 @@ export function fakeClaude(root, { write = true, failOn, capture, failed } = {})
         ? [
             'const data=receiptFor(prompt,process.cwd());',
             ...(failed ? ['if(kind(prompt)==="land")Object.assign(data.rules[0],{status:"failed",error:"模拟失败"});'] : []),
+            ...(unfinished ? ['if(kind(prompt)==="land")data.unfinished=["尚未完成的检查"];'] : []),
             'const receipt=JSON.stringify(data);',
             'if(direct)result=receipt;',
             'else fs.writeFileSync(prompt.slice(prompt.lastIndexOf(marker)+marker.length).trim(),receipt);',
