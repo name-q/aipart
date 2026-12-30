@@ -93,11 +93,30 @@ function versionScenario(t, { pack, failed, rejectFirst } = {}) {
     });
     if (pathname === '/api/v1/pack-versions') return Response.json({ versioning: 1, items: pack && new URL(url).searchParams.get('ids').split(',').includes(pack.id) ? [pack] : [] });
     if (pathname === `/api/v1/store/${pack?.id}`) return Response.json(pack);
-    if (pathname === '/api/v1/packs/push') {
+    if (pathname === '/api/v1/solutions/publish') {
       const body = JSON.parse(options.body);
       posts.push(body);
       if (rejectFirst && posts.length === 1) return new Response(null, { status: 503 });
-      pack = { ...body, id: body.slug, mine: true, version: body.expected_version ? '1.0.1' : '1.0.0', status: 'published' };
+      const normPayload = {
+        ...body.payload,
+        solution_id: body.solution_id,
+        slug: body.slug,
+        version: body.version,
+      };
+      const digest = 'sha256:' + JSON.stringify(normPayload).length;
+      pack = {
+        id: body.solution_id,
+        solution_id: body.solution_id,
+        namespace: 'alice',
+        slug: body.slug,
+        address: `@alice/${body.slug}`,
+        kind: 'rule',
+        mine: true,
+        version: body.version,
+        visibility: body.visibility,
+        payload_digest: digest,
+        status: 'published',
+      };
       return Response.json(pack);
     }
     return new Response(null, { status: 404 });
@@ -133,12 +152,11 @@ test('连接后新增与修改共用同一发布 ID，失败可重试；独立�
   assert.equal(rules(root)[0].id, first.id);
   assert.match(rules(root)[0].content, /间接调用/);
   assert.equal(links()[0].version, '1.0.1');
-  assert.equal(posts[2].slug, posts[0].slug);
-  assert.equal(posts[2].expected_version, '1.0.0');
-  assert.equal(posts[2].preserve_examples, true);
-  assert.deepEqual(posts[2].trace, { rule_id: first.id });
+  assert.equal(posts[2].solution_id, posts[0].solution_id);
+  assert.equal(posts[2].version, '1.0.1');
+  assert.equal(posts[2].payload.constraints[0].constraint_id, first.id);
   await run('view', first.id, 'modify', '独立约定', 'accept', 'quit');
-  assert.notEqual(posts[3].slug, posts[0].slug);
+  assert.notEqual(posts[3].solution_id, posts[0].solution_id);
   assert.notEqual(rules(root)[1].id, first.id);
   await run('add', '仅本地', 'local', 'quit');
   assert.equal(rules(root).length, 3);
@@ -174,14 +192,13 @@ test('push rule 预览不联网，实际推送与控制台共用版本，不上�
   apply(root, [saveRule(root, { id: 'local-id', title: '原规则', content: '正文', status: 'landed' })]);
   const preview = await main(['push', 'rule', '1', '--dry-run']);
   assert.equal(globalThis.fetch.mock.callCount(), 0);
-  assert.deepEqual(preview.files, []);
+  assert.deepEqual(preview.payload.scaffolds, []);
   const item = await main(['push', 'rule', '1']);
   assert.equal(item.version, '1.0.0');
-  assert.deepEqual(posts[0].trace, { rule_id: 'local-id' });
-  assert.equal(posts[0].preserve_examples, true);
-  await run('view', 'local-id', 'upload', 'rule', true, 'quit');
-  assert.equal(posts[1].slug, item.id);
-  assert.equal(posts[1].expected_version, item.version);
+  assert.equal(posts[0].payload.constraints[0].constraint_id, 'local-id');
+  await run('view', 'local-id', 'upload', 'private', true, 'quit');
+  assert.equal(posts[1].solution_id, item.solution_id);
+  assert.equal(posts[1].version, item.version);
 });
 
 for (const outcome of ['接受', '取消', '失败']) test(`本机模型合并平台新版：${outcome}，不反向发布`, async (t) => {
@@ -214,9 +231,9 @@ test('另一台机器导入自己发布的规则后，修改更新原条目', as
   remember(root, instance, rule, installed(rule, pack));
   await run('view', rule.id, 'modify', '改 #1 新约定', 'update', 'accept', 'quit');
   assert.equal(posts.length, 1);
-  assert.equal(posts[0].slug, pack.id);
-  assert.equal(posts[0].expected_version, pack.version);
-  assert.deepEqual(posts[0].trace, pack.trace);
+  assert.equal(posts[0].solution_id, pack.id);
+  assert.equal(posts[0].version, '1.0.1');
+  assert.equal(posts[0].payload.constraints[0].constraint_id, pack.trace.rule_id);
   assert.deepEqual(linksFor(root, instance, rule.id).map((link) => [link.id, link.version]), [[pack.id, '1.0.1']]);
 });
 
@@ -226,9 +243,10 @@ test('修改其他作者的规则发布为自己的派生条目，保留上游�
   const [rule] = rules(root);
   remember(root, instance, rule, installed(rule, upstream));
   await run('view', rule.id, 'modify', '改 #1 新约定', 'update', 'accept', 'quit');
-  assert.notEqual(posts[0].slug, upstream.id);
-  assert.notEqual(posts[0].trace.rule_id, rule.id);
-  assert.deepEqual(posts[0].trace.derived_from, { id: upstream.id, version: upstream.version });
+  assert.notEqual(posts[0].solution_id, upstream.id);
+  assert.notEqual(posts[0].payload.constraints[0].constraint_id, rule.id);
+  assert.equal(posts[0].payload.derived_from.solution_id, upstream.id);
+  assert.equal(posts[0].payload.derived_from.version, upstream.version);
   assert.equal(linksFor(root, instance, rule.id).length, 2);
 });
 
