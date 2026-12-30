@@ -13,13 +13,19 @@ import {
   runScaffoldChecks,
 } from '../lib/platform/bundle.js';
 import { listenBridge } from '../lib/platform/bridge.js';
-import { rules } from '../lib/project/rules.js';
+import { apply } from '../lib/project/files.js';
+import { init } from '../lib/project/project.js';
+import { normalizeRule, rules, saveRule } from '../lib/project/rules.js';
 
 function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-hub-test-'));
+  const previous = process.env.AIPART_HOME;
+  process.env.AIPART_HOME = path.join(dir, '.home');
   try {
     return fn(dir);
   } finally {
+    if (previous === undefined) delete process.env.AIPART_HOME;
+    else process.env.AIPART_HOME = previous;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -93,7 +99,12 @@ test('loopback bridge serves health and pairs platform URL', async () => {
   const prevHome = process.env.AIPART_HOME;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aipart-bridge-'));
   process.env.AIPART_HOME = tmp;
-  const { server, url } = await listenBridge({ port: 0, workspace: tmp });
+  apply(tmp, init(tmp, 'claude', true));
+  const pending = [];
+  const { server, url } = await listenBridge({ port: 0, workspace: tmp, onRule(request) {
+    pending.push(request);
+    return { ok: true, queued: true };
+  } });
   try {
     const h = await fetch(`${url}/v1/health`).then((r) => r.json());
     assert.equal(h.ok, true);
@@ -107,7 +118,7 @@ test('loopback bridge serves health and pairs platform URL', async () => {
     assert.equal(p.ok, true);
     assert.equal(p.platform_url, 'http://127.0.0.1:8080');
 
-    // 验证通过桥接 /v1/apply 下发老员工经验规则包时真实写入 .aipart-packs 与 .aipart SQLite
+    // 只交给终端确认，不能在收到请求时写规则或解包。
     const applyRes = await fetch(`${url}/v1/apply`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -127,28 +138,47 @@ test('loopback bridge serves health and pairs platform URL', async () => {
           files: [{ path: 'src/api/client.ts', content: 'export const http = {};\n' }],
         },
       }),
-    }).then((r) => r.json());
-    assert.equal(applyRes.ok, true);
-    assert.equal(applyRes.id, 'FW-001');
-    assert.ok(fs.existsSync(path.join(tmp, '.aipart')));
-    assert.ok(fs.existsSync(path.join(tmp, '.aipart-packs', 'FW-001', 'GUIDE.md')));
-    assert.ok(fs.existsSync(path.join(tmp, '.aipart-packs', 'FW-001', 'trace.json')));
-
-    const savedRules = rules(tmp);
-    assert.equal(savedRules.length, 1);
-    assert.equal(savedRules[0].id, 'FW-001');
-    assert.equal(savedRules[0].status, 'landed');
-
-    // 且从该工程反向打包 buildRuleBundle 也能完整读出
-    const roundtrip = buildRuleBundle(tmp, 'FW-001', { projects: ['RGM-Boss'] });
-    assert.equal(roundtrip.name, '统一请求实例');
-    assert.deepEqual(roundtrip.projects, ['RGM-Boss']);
+    });
+    assert.equal(applyRes.status, 202);
+    assert.equal((await applyRes.json()).queued, true);
+    assert.equal(pending[0].ruleId, 'FW-001');
+    assert.match(pending[0].description, /禁止裸调 axios/);
+    assert.deepEqual(rules(tmp), []);
+    assert.equal(fs.existsSync(path.join(tmp, '.aipart-packs')), false);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmp, { recursive: true, force: true });
     if (prevHome === undefined) delete process.env.AIPART_HOME;
     else process.env.AIPART_HOME = prevHome;
   }
+});
+
+test('旧包按完整正文去重，规则和经验共用来源；新包优先用原始 ID', () => {
+  withTempDir((root) => {
+    const id = 'rule-6a618d23006382914225b533fc6d7f3d';
+    const name = '禁止使用 eval';
+    const summary = '禁止直接或间接使用 eval';
+    const pack = { id, kind: 'rule', name, summary, guide_md: `# ${name}\n\n${summary}\n\n决定 · 使用 ESLint` };
+    assert.throws(() => applyPulledPack(root, pack), /init/);
+    assert.equal(fs.existsSync(path.join(root, '.aipart')), false);
+    apply(root, init(root, 'claude', true));
+    assert.throws(() => applyPulledPack(root, pack), /交互终端/);
+    const rule = normalizeRule({ id: 'local-id', title: name, content: summary, status: 'landed' });
+    apply(root, [saveRule(root, rule)]);
+    assert.equal(applyPulledPack(root, pack).id, rule.id);
+    const independent = { ...pack, trace: { rule_id: 'independent' } };
+    assert.equal(applyPulledPack(root, independent, { onRule: (request) => request.ruleId }), 'independent');
+    const different = { ...pack, summary: '另一条正文', guide_md: `# ${name}\n\n${summary}\n\n新增限制` };
+    const received = applyPulledPack(root, different, { onRule: (request) => request });
+    assert.match(received.description, /新增限制/);
+    const roundtrip = buildRuleBundle(root, rule.id, { projects: ['demo-project'] });
+    assert.deepEqual(roundtrip.projects, ['demo-project']);
+    assert.equal(roundtrip.trace.rule_id, rule.id);
+    assert.equal(applyPulledPack(root, { ...different, trace: roundtrip.trace }).duplicate, true);
+    const expId = id.replace('rule-', 'exp-');
+    apply(root, [saveRule(root, { ...rule, id: expId })]);
+    assert.equal(applyPulledPack(root, different).id, expId);
+  });
 });
 
 test('applyPulledPack materializes scaffold sample files and .aipart in local mode', () => {
@@ -159,7 +189,7 @@ test('applyPulledPack materializes scaffold sample files and .aipart in local mo
         id: 'TPL-CRA',
         kind: 'scaffold',
         name: 'Create React App 企业前端脚手架',
-        gitlab_tags: [{ name: 'cra-5.1-mcd', latest: true }],
+        gitlab_tags: [{ name: 'cra-5.1-demo', latest: true }],
         guide_md: '# CRA 指引',
         files: [
           { path: 'sample/package.json', content: '{"name":"{{project_name}}","private":true}\n' },

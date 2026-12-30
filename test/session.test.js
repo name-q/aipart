@@ -6,49 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
-const cli = fileURLToPath(new URL('../bin/aipart.js', import.meta.url));
-const fake = fileURLToPath(new URL('./fixtures/fake-ai.cjs', import.meta.url));
+import { fakeClaude } from './fixtures/fake-claude.js';
 
-function fakeClaude(root, { write = true, failOn } = {}) {
-  const bin = path.join(root, 'bin');
-  fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(
-    path.join(bin, 'claude'),
-    [
-      '#!/usr/bin/env node',
-      'const fs=require("node:fs");',
-      'const {kind,receiptFor}=require(' + JSON.stringify(fake) + ');',
-      'const args=process.argv.slice(2);',
-      'if(args[0]==="--version")process.exit(0);',
-      'const prompt=args.at(-1);',
-      'fs.appendFileSync(' +
-        JSON.stringify(path.join(root, 'calls.log')) +
-        ',kind(prompt)+"\\n");',
-      ...(failOn
-        ? [
-            'if(kind(prompt)===' +
-              JSON.stringify(failOn) +
-              '&&!fs.existsSync(' +
-              JSON.stringify(path.join(root, 'recovered')) +
-              ')){console.log(JSON.stringify({type:"result",is_error:true,result:"模拟中断"}));process.exit(1);}',
-          ]
-        : []),
-      'const marker="完成后把回执写入：";',
-      'const direct=!prompt.includes(marker);',
-      'let result="ok";',
-      ...(write
-        ? [
-            'const receipt=JSON.stringify(receiptFor(prompt,process.cwd()));',
-            'if(direct)result=receipt;',
-            'else fs.writeFileSync(prompt.slice(prompt.lastIndexOf(marker)+marker.length).trim(),receipt);',
-          ]
-        : []),
-      'console.log(JSON.stringify({type:"result",is_error:false,result}));',
-    ].join('\n'),
-    { mode: 0o755 },
-  );
-  return bin;
-}
+const cli = fileURLToPath(new URL('../bin/aipart.js', import.meta.url));
 
 function setup(t, options) {
   const root = fs.realpathSync(
@@ -233,6 +193,51 @@ test('新规则和已有规则重复时不新建，同一件事时修改原规�
 
   // 本机 Claude Code 拿到的规则详情文件放在项目外，项目里没有多出文件。
   assert.ok(!fs.readdirSync(root).some((name) => name.endsWith('-rules.json')));
+});
+
+test('平台规则通过新增流程设计和落地，失败不写记录，成功后按来源去重', async (t) => {
+  const { root, call, calls } = setup(t, { failOn: 'land' });
+  call('init', '--ai', 'claude', '--yes', '--full-access');
+  calls();
+  const { main } = await import('../lib/cli/main.js');
+  const { rules } = await import('../lib/project/rules.js');
+  const previous = { PATH: process.env.PATH, AIPART_HOME: process.env.AIPART_HOME };
+  process.env.PATH = path.join(root, 'bin') + path.delimiter + previous.PATH;
+  process.env.AIPART_HOME = path.join(root, '.home');
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  let pack = { id: 'rule-' + 'a'.repeat(32), name: '禁止使用 eval', summary: '禁止执行字符串代码', trace: { rule_id: 'from-platform' } };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: pack }));
+  const output = [];
+  t.mock.method(console, 'log', (line) => output.push(line));
+  t.mock.method(console, 'error', () => {});
+  const send = () => main(['apply', pack.id, '--target', root, '--url', 'https://example.test', '--yes', '--full-access', '--json']);
+  await assert.rejects(send(), /模拟中断/);
+  assert.deepEqual(calls(), ['plan', 'land']);
+  assert.equal(rules(root).length, 1);
+  fs.writeFileSync(path.join(root, 'recovered'), '');
+  await send();
+  assert.deepEqual(calls(), ['land']);
+  assert.deepEqual(JSON.parse(output.join('\n')), { ok: true, id: 'from-platform', status: 'landed', targetDir: root });
+  const [initial, imported] = rules(root);
+  assert.equal(imported.id, 'from-platform');
+  assert.equal(imported.status, 'landed');
+  assert.deepEqual(imported.sourceIds, [pack.id]);
+  pack = { ...pack, id: pack.id.replace('rule-', 'exp-'), name: '改名后', trace: {} };
+  assert.equal((await send()).duplicate, true);
+  assert.deepEqual(calls(), []);
+  pack = { id: 'another', name: '改 #1 提交时阻断', summary: '调整已有规则', trace: { rule_id: 'other-id' } };
+  await send();
+  assert.deepEqual(calls(), ['plan', 'land']);
+  assert.equal(rules(root).length, 2);
+  assert.equal(rules(root)[0].id, initial.id);
+  assert.deepEqual(rules(root)[0].sourceIds, ['another', 'other-id']);
+  assert.equal((await send()).duplicate, true);
+  assert.deepEqual(calls(), []);
 });
 
 test('设计新规则时只发规则摘要，详情按序号查', async () => {

@@ -47,6 +47,8 @@ npx aipart init
 
 After that, just run `npx aipart` to open the dashboard.
 
+**Port usage:** Interactive setup and the dashboard start a local bridge and close it on exit. Startup asks the previous bridge to release the port, then stops all remaining TCP listeners on `47821`, including unrelated applications, forcibly if necessary. Use `npx aipart --port 47822` to keep other services running. Non-interactive calls, `--offline`, `--yes`, and `--json` skip automatic startup.
+
 > Requires Node.js 22.13 or later. The interface defaults to Chinese. To switch to English, pass `-en` or `--lang en`, or set `AIPART_LANG=en`.
 
 ## Add a rule in one sentence
@@ -111,7 +113,7 @@ aipart creates any missing files. For existing files, the AI adds to the content
 | `aipart ai use <tool> [--team]` | Switch your AI. `--team` also changes the project default |
 | `aipart recover` | Roll back an interrupted write |
 | `aipart repair` | Repair selected audit findings and optionally fix similar issues across the workspace |
-| `aipart bridge [--port 47821]` | Start the local web bridge. Restarting on the same port stops the old bridge and switches to the new terminal's workspace. If another application owns the port, startup fails instead of switching ports |
+| `aipart bridge [--port 47821]` | Run the web bridge in the foreground. Stops existing TCP listeners on 47821 by default. On other ports, only a previous bridge is replaced |
 | `aipart platform` | Connect to enterprise Platform and see the current platform, account, organization and directory links. Managed separately from AI connections |
 | `aipart platform import <file>` | Import connection settings downloaded from Platform. They contain no credentials; files carrying tokens, passwords or keys are rejected entirely. Enterprises can preset the same file with `AIPART_PLATFORM_SETTINGS` |
 | `aipart platform login` / `logout` | Authorize in the browser or sign out. Signing out offline only clears local authorization; revoke the device under Authorized devices on the web |
@@ -122,9 +124,15 @@ Common flags: `--ai <openai|claude|deepseek>`, `--model <id>`, `--yes` (non-inte
 
 ## Publish rules and experiences
 
-Choose **View rules**, select a rule, then choose **Upload to Platform** and **Rule** or **Experience**. Check the most recently authorized terminal account, Platform URL and text preview. Confirmation publishes directly to the marketplace, **visible to everyone on that Platform**, not to an internal review queue.
+Choose **View rules**, select a rule and choose **Modify rule**. Describe the change. Your AI decides whether to revise the original, add an independent rule or keep an existing one. With a writable Platform connection, approving the plan publishes the rule ID, title, text, exceptions and decisions after successful implementation. **Everyone on that Platform can see them.** You can choose to apply locally without publishing. Automatic publishing and `aipart push rule <number>` preserve existing examples without uploading new code or conversations. Retry pending publications from the rule details.
 
-Rules include the title, text, exceptions and decisions. Experiences also include any implementation summary and verification method. The dashboard does not attach conversations, workspace files or diffs. Check the text for sensitive information. Repeated uploads by the same account and organization update each category separately.
+**Upload to Platform** offers **Rule** and **Experience**, each with or without recorded examples. Experiences include any implementation summary and verification method. Manual text-only uploads remove previous attachments. Recorded examples include the individual rule's conversation, operations, diffs and excerpts of added lines, without reading current workspace files. Check the account, Platform URL and entire preview for sensitive information before publishing.
+
+Rules and experiences are versioned separately from `1.0.0`. Platform increments the last number only when published content changes. Identical uploads and display edits do not create releases. **View rules** checks linked releases. Choose **Update to latest** to have your AI compare the local rule and the latest release, including any local edits in its proposal. The version is saved only after approval and successful implementation. Remote patches are not applied directly and updates are not republished. Publishing changes to another author's rule creates your own derivative. Authors can download a snapshot with `aipart pull <pack-id> --revision 1.0.0` without changing the installed version.
+
+Open the `aipart` dashboard in the initialized target project before sending a rule from the web. Interactive startup takes over `127.0.0.1:47821`, terminating remaining listeners on that default port. The bridge stops on exit. Use `--offline` to skip the bridge and version checks. Aipart checks rule and source IDs for duplicates. Confirm new rules in the terminal to start AI planning and implementation. The web acknowledgment only confirms delivery.
+
+Platform connections are optional. Rule version synchronization requires a compatible service with version queries and `expected_version` checks on publication.
 
 ## Audit repair
 
